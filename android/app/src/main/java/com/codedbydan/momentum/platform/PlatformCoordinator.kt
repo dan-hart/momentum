@@ -160,18 +160,21 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
     }
 
     /** Only the restore owner releases this barrier, after import has returned or failed. */
-    suspend fun resumeAfterRestore(): Unit = withContext(NonCancellable + Dispatchers.IO) {
-        guarded { control.withLock {
-            restorePaused = false
-            reminders.resume()
-            taskCount.resume()
-            taskSearch?.resume()
-            guarded { configureForeground() }
-            guarded { configureBackground() }
-            mutable.update { it.copy(revision = it.revision + 1) }
-        } }
-        reconcileReminders()
-        Unit
+    suspend fun resumeAfterRestore() {
+        withContext(NonCancellable + Dispatchers.IO) {
+            guarded { control.withLock { resumeAfterRestoreLocked() } }
+            reconcileReminders()
+        }
+    }
+
+    private suspend fun resumeAfterRestoreLocked() {
+        restorePaused = false
+        reminders.resume()
+        taskCount.resume()
+        taskSearch?.resume()
+        guarded { configureForeground() }
+        guarded { configureBackground() }
+        mutable.update { it.copy(revision = it.revision + 1) }
     }
 
     fun leaveForeground() {
@@ -204,14 +207,58 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
         reminders.pause()
         taskCount.pause()
         taskCount.cancelAndDrain()
-        withContext(Dispatchers.IO) { control.withLock {
-            debounceJob?.cancel(); automaticJob?.cancel(); automaticJob = null
-            repository.read { stopNextcloudPush() }
-            drainExchange()
-            stopNearby()
-        } }
+        withContext(Dispatchers.IO) { control.withLock { stopTransportsForRestore() } }
         reminders.cancelAndDrain()
         check(taskSearch?.pauseAndClear() != false) { "System search could not be cleared before restore. Retry before replacing tasks." }
+    }
+
+    private suspend fun stopTransportsForRestore() {
+        debounceJob?.cancel()
+        automaticJob?.cancel()
+        automaticJob = null
+        repository.read { stopNextcloudPush() }
+        drainExchange()
+        stopNearby()
+    }
+
+    internal suspend fun resetOnThisDevice(
+        eraseTasks: Boolean,
+        resetSettings: Boolean,
+        clearTaskArtifacts: suspend () -> Unit = {},
+    ) = withContext(NonCancellable + Dispatchers.IO) {
+        require(eraseTasks || resetSettings)
+        var ownsReset = false
+        try {
+            control.withLock {
+                check(!restorePaused)
+                ownsReset = true
+                restorePaused = true
+                reminders.pause()
+                taskCount.pause()
+                try {
+                    // Hold provider admission until the operation finishes. Existing
+                    // transport completions must drain before touching local data.
+                    stopTransportsForRestore()
+                    repository.disableSyncForLocalReset()
+                    pairingRequested = false
+                    pairingSequence.incrementAndGet()
+                    taskCount.cancelAndDrain()
+                    reminders.cancelAndDrain()
+                    check(taskSearch?.pauseAndClear() != false) {
+                        context.getString(R.string.local_reset_search_failed)
+                    }
+                    eraseSyncStatus()
+                    if (resetSettings) vault.erase()
+                    repository.resetDeviceData(eraseTasks, resetSettings)
+                    clearTaskArtifacts()
+                    if (resetSettings) mutable.update { it.copy(devices = emptyList()) }
+                } finally {
+                    resumeAfterRestoreLocked()
+                }
+            }
+        } finally {
+            if (ownsReset) reconcileReminders()
+        }
     }
 
     suspend fun setSystemSearch(enabled: Boolean) {
@@ -248,7 +295,7 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
         try {
             val saved = vault.connection()
             if (saved != null && !saved.optimized && repository.read { nextcloudOptimizedRequired(saved) }) {
-                saved.copy(optimized = true).also { vault.saveConnection(it) }
+                vault.markConnectionOptimizedIfCurrent(saved)
             } else saved
         } catch (e: Exception) { if (e is CancellationException) throw e; recordError(e); null }
     }
@@ -674,6 +721,16 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
         mutable.update { it.copy(error = null, errorDetails = null, failureKind = null, information = information) }
         persistError(null, null)
     }
+    @Synchronized private fun eraseSyncStatus() {
+        for (path in listOf(stateFile.baseFile.path, stateFile.baseFile.path + ".new", stateFile.baseFile.path + ".bak")) {
+            java.nio.file.Files.deleteIfExists(File(path).toPath())
+        }
+        errorUpdated = true
+        desiredStatus = null
+        mutable.update { it.copy(error = null, errorDetails = null, failureKind = null,
+            information = null, statusPersistenceError = null) }
+    }
+
     @Synchronized private fun persistError(error: String?, kind: SyncFailureKind?) {
         desiredStatus = PersistedStatus(error, kind)
         writeDesiredStatus()

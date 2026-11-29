@@ -42,6 +42,16 @@ class CaptureQueue(directory: File) {
         }
     }
 
+    /** Erase the queue and orphaned drafts, including recoverable atomic-file copies. */
+    internal fun eraseAll() = synchronized(lock) {
+        val root = index.baseFile.parentFile!!.toPath()
+        if (!java.nio.file.Files.notExists(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            java.nio.file.Files.walk(root).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { java.nio.file.Files.delete(it) }
+            }
+        }
+    }
+
     private fun readIndex(): List<Reference> {
         if(!index.baseFile.exists() && !File(index.baseFile.path + ".bak").exists()) return emptyList()
         val bytes = index.openRead().use { input ->

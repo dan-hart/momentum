@@ -35,6 +35,31 @@ pub enum MenuKind {
     Tag,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum LocalReset {
+    Tasks,
+    Settings,
+    EraseAll,
+}
+
+impl LocalReset {
+    fn title(self) -> String {
+        match self {
+            Self::Tasks => gettext("Delete All Task Data"),
+            Self::Settings => gettext("Restore Default Settings"),
+            Self::EraseAll => gettext("Erase All Data and Settings"),
+        }
+    }
+
+    fn explanation(self) -> String {
+        match self {
+            Self::Tasks => gettext("Permanently delete tasks, archives, unsynced changes, and the private recovery copy. App settings and saved connections are kept."),
+            Self::Settings => gettext("Restore app settings to their defaults and remove saved sync credentials and pairings. Tasks are kept."),
+            Self::EraseAll => gettext("Permanently delete tasks, archives, unsynced changes, and the private recovery copy. Restore app settings to their defaults and remove saved sync credentials and pairings."),
+        }
+    }
+}
+
 #[derive(PartialEq)]
 struct TaskPresentation {
     listing: Listing,
@@ -117,6 +142,8 @@ mod imp {
         pub color_provider: gtk::CssProvider,
         /// A Nextcloud cycle is running (drives the button and label; the engine refuses a second one anyway).
         pub syncing: Cell<bool>,
+        pub nextcloud_cancellation: RefCell<Option<Arc<momentum_core::SyncCancellation>>>,
+        pub local_reset_active: Cell<bool>,
         pub nearby_syncing: Cell<bool>,
         pub sync_error: RefCell<Option<String>>,
         pub sync_failure_kind: Cell<Option<momentum_core::SyncFailureKind>>,
@@ -196,6 +223,8 @@ mod imp {
                 tag_matches: Default::default(),
                 color_provider: gtk::CssProvider::new(),
                 syncing: Cell::new(false),
+                nextcloud_cancellation: Default::default(),
+                local_reset_active: Cell::new(false),
                 nearby_syncing: Cell::new(false),
                 sync_error: Default::default(),
                 sync_failure_kind: Cell::new(None),
@@ -649,7 +678,9 @@ impl MomentumWindow {
                     }
                     w.imp().nearby_syncing.set(false);
                     w.set_sync_error(None);
-                    w.p2p_apply_setting();
+                    if !w.imp().local_reset_active.get() {
+                        w.p2p_apply_setting();
+                    }
                     w.export_cli_config();
                 }
             ),
@@ -1113,7 +1144,7 @@ impl MomentumWindow {
                 self,
                 move |_, key| {
                     w.update_sync_button();
-                    if key == "sync-method" {
+                    if key == "sync-method" && !w.imp().local_reset_active.get() {
                         w.engine().stop_nextcloud_push();
                     }
                     if [
@@ -1501,7 +1532,10 @@ impl MomentumWindow {
     /// copy first. Same thread, secrets and result handling as a sync cycle.
     pub fn replace_server_copy(&self) {
         let imp = self.imp();
-        if std::env::var_os("MOMENTUM_DEMO").is_some() || crate::prefs::sync_method(&imp.settings) != "nextcloud" {
+        if imp.local_reset_active.get()
+            || std::env::var_os("MOMENTUM_DEMO").is_some()
+            || crate::prefs::sync_method(&imp.settings) != "nextcloud"
+        {
             return;
         }
         if imp.syncing.replace(true) {
@@ -1510,6 +1544,8 @@ impl MomentumWindow {
         self.update_sync_button();
         let mut settings = self.nextcloud_settings();
         let engine = self.engine();
+        let cancellation = momentum_core::SyncCancellation::new();
+        *imp.nextcloud_cancellation.borrow_mut() = Some(cancellation.clone());
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = w)]
             self,
@@ -1517,12 +1553,16 @@ impl MomentumWindow {
                 let result = gio::spawn_blocking(move || {
                     settings.password = crate::keyring::get("nextcloud").unwrap_or_default();
                     settings.encryption_password = crate::keyring::get("encryption");
-                    engine.replace_remote_sync_file(settings, momentum_core::SyncCancellation::new())
+                    engine.replace_remote_sync_file(settings, cancellation)
                 })
                 .await
                 .unwrap();
                 let imp = w.imp();
+                imp.nextcloud_cancellation.borrow_mut().take();
                 imp.syncing.set(false);
+                if imp.local_reset_active.get() {
+                    return;
+                }
                 match result {
                     Ok(_) => {
                         w.set_sync_error(None);
@@ -1567,6 +1607,13 @@ impl MomentumWindow {
     }
 
     fn export_cli_config(&self) {
+        if let Err(error) = self.write_cli_config() {
+            tracing::warn!("Could not save CLI sync preferences: {error}");
+            self.toast(&gettext("Could not save sync preferences for the command line."));
+        }
+    }
+
+    fn write_cli_config(&self) -> Result<(), glib::Error> {
         let settings = &self.imp().settings;
         let value = serde_json::json!({
             "method": if std::env::var_os("MOMENTUM_DEMO").is_some() { "off".into() } else { crate::prefs::sync_method(settings) },
@@ -1579,18 +1626,17 @@ impl MomentumWindow {
         let path = PathBuf::from(self.engine().data_dir()).join("cli-config.json");
         let bytes = serde_json::to_vec_pretty(&value).expect("serializable settings");
         if std::fs::read(&path).ok().as_ref() == Some(&bytes) {
-            return;
+            return Ok(());
         }
-        if let Err(error) = gio::File::for_path(path).replace_contents(
-            &bytes,
-            None,
-            false,
-            gio::FileCreateFlags::PRIVATE,
-            gio::Cancellable::NONE,
-        ) {
-            tracing::warn!("Could not save CLI sync preferences: {error}");
-            self.toast(&gettext("Could not save sync preferences for the command line."));
-        }
+        gio::File::for_path(path)
+            .replace_contents(
+                &bytes,
+                None,
+                false,
+                gio::FileCreateFlags::PRIVATE,
+                gio::Cancellable::NONE,
+            )
+            .map(|_| ())
     }
     fn focused_task(&self) -> Option<String> {
         let group = self.imp().task_box.focus_child()?;
@@ -4038,6 +4084,9 @@ impl MomentumWindow {
     }
 
     fn check_reminders(&self) {
+        if self.imp().local_reset_active.get() {
+            return;
+        }
         for r in self.engine().due_reminders() {
             let n = gio::Notification::new(&r.title);
             n.set_body(Some(&match &r.time {
@@ -4427,6 +4476,9 @@ impl MomentumWindow {
 
     pub fn sync(&self) {
         let imp = self.imp();
+        if imp.local_reset_active.get() {
+            return;
+        }
         imp.sync_attempt_at.set(std::time::Instant::now());
         if std::env::var_os("MOMENTUM_DEMO").is_some() {
             return;
@@ -4451,6 +4503,8 @@ impl MomentumWindow {
         self.update_sync_button();
         let mut settings = self.nextcloud_settings();
         let engine = self.engine();
+        let cancellation = momentum_core::SyncCancellation::new();
+        *imp.nextcloud_cancellation.borrow_mut() = Some(cancellation.clone());
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = w)]
             self,
@@ -4458,11 +4512,12 @@ impl MomentumWindow {
                 let result = gio::spawn_blocking(move || {
                     settings.password = crate::keyring::get("nextcloud").unwrap_or_default();
                     settings.encryption_password = crate::keyring::get("encryption");
-                    engine.sync_nextcloud(settings)
+                    engine.sync_nextcloud_cancellable(settings, cancellation)
                 })
                 .await
                 .unwrap();
                 let imp = w.imp();
+                imp.nextcloud_cancellation.borrow_mut().take();
                 imp.syncing.set(false);
                 w.refresh_app_settings();
                 // Apply a provider switch only after the in-flight Nextcloud cycle has ended.
@@ -4499,6 +4554,163 @@ impl MomentumWindow {
                 w.update_background_status();
             }
         ));
+    }
+
+    pub(crate) fn confirm_local_reset(&self, reset: LocalReset) {
+        if self.imp().local_reset_active.get()
+            || self
+                .visible_dialog()
+                .is_some_and(|dialog| !dialog.is::<crate::prefs::MomentumPrefs>())
+        {
+            return;
+        }
+        let preferences = self.visible_dialog().and_downcast::<crate::prefs::MomentumPrefs>();
+        let title = reset.title();
+        let body = format!(
+            "{}\n\n{}",
+            gettext("Sync will be turned off first and stay off. This affects only this device. Synced copies and exported files stay as they are."),
+            reset.explanation()
+        );
+        let confirmation = adw::AlertDialog::builder().heading(&title).body(body).build();
+        confirmation.add_responses(&[("cancel", &gettext("Cancel")), ("reset", &title)]);
+        confirmation.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
+        confirmation.set_default_response(Some("cancel"));
+        confirmation.set_close_response("cancel");
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                if confirmation.choose_future(Some(&window)).await != "reset" {
+                    return;
+                }
+                if window.imp().local_reset_active.replace(true) {
+                    return;
+                }
+                let progress = adw::AlertDialog::builder()
+                    .heading(gettext("Updating this device…"))
+                    .can_close(false)
+                    .build();
+                if !matches!(reset, LocalReset::Tasks) {
+                    if let Some(preferences) = &preferences {
+                        preferences.close();
+                    }
+                }
+                progress.present(Some(&window));
+                let result = window.run_local_reset(reset, preferences.as_ref()).await;
+                progress.force_close();
+                window.imp().local_reset_active.set(false);
+                window.refresh();
+                match result {
+                    Ok(()) => window.toast(&gettext("Changes applied on this device. Sync is off.")),
+                    Err(error) => window.toast(&format!(
+                        "{} {error}",
+                        gettext("Could not finish updating this device.")
+                    )),
+                }
+            }
+        ));
+    }
+
+    async fn run_local_reset(
+        &self,
+        reset: LocalReset,
+        preferences: Option<&crate::prefs::MomentumPrefs>,
+    ) -> Result<(), String> {
+        let imp = self.imp();
+        let settings = &imp.settings;
+        settings
+            .set_string("sync-method", "off")
+            .map_err(|error| error.to_string())?;
+        gio::Settings::sync();
+        if crate::prefs::sync_method(settings) != "off" {
+            return Err(gettext("Could not turn sync off."));
+        }
+
+        let cli_config = self.write_cli_config();
+        if let Some(cancellation) = imp.nextcloud_cancellation.borrow().as_ref() {
+            cancellation.cancel();
+        }
+        let engine = self.engine();
+        let draining = engine.clone();
+        gio::spawn_blocking(move || {
+            draining.cancel_nextcloud();
+            draining.p2p_stop();
+        })
+        .await
+        .map_err(|_| gettext("Could not stop sync."))?;
+        while imp.syncing.get() || engine.is_syncing() {
+            glib::timeout_future(std::time::Duration::from_millis(50)).await;
+        }
+
+        cli_config.map_err(|_| gettext("Could not save sync preferences for the command line."))?;
+        let erase_tasks = !matches!(reset, LocalReset::Settings);
+        let reset_settings = !matches!(reset, LocalReset::Tasks);
+        let reset_keys = if reset_settings {
+            let schema = settings.settings_schema().expect("Momentum settings schema");
+            let keys: Vec<_> = schema
+                .list_keys()
+                .into_iter()
+                .filter(|key| key != "sync-method")
+                .collect();
+            if keys
+                .iter()
+                .any(|key| !settings.is_writable(key) && settings.user_value(key).is_some())
+            {
+                return Err(gettext("Could not finish updating this device."));
+            }
+            while preferences.is_some_and(crate::prefs::MomentumPrefs::credential_io_in_progress) {
+                glib::timeout_future(std::time::Duration::from_millis(50)).await;
+            }
+            if !cfg!(test) && std::env::var_os("MOMENTUM_DEMO").is_none() {
+                gio::spawn_blocking(crate::keyring::clear_sync_secrets)
+                    .await
+                    .map_err(|_| gettext("Could not clear saved sync credentials."))?
+                    .map_err(|_| gettext("Could not clear saved sync credentials."))?;
+            }
+            Some((schema, keys))
+        } else {
+            None
+        };
+        let erased_task_ids = gio::spawn_blocking(move || {
+            let task_ids = if erase_tasks {
+                engine.local_task_ids()
+            } else {
+                Vec::new()
+            };
+            engine.reset_local_data(erase_tasks, reset_settings)?;
+            Ok::<_, momentum_core::CoreError>(task_ids)
+        })
+        .await
+        .map_err(|_| gettext("The local data store could not be updated."))?
+        .map_err(|error| error.to_string())?;
+
+        if let Some(app) = self.application() {
+            app.withdraw_notification("morning");
+            for id in erased_task_ids {
+                app.withdraw_notification(&id);
+            }
+        }
+        if erase_tasks {
+            imp.search_entry.set_text("");
+            self.go_to(View::Today);
+        }
+        if let Some((schema, keys)) = reset_keys {
+            imp.portable_pending_intent.borrow_mut().take();
+            imp.portable_stage_error.borrow_mut().take();
+            imp.applying_portable_settings.set(true);
+            let transaction = gio::Settings::new_full(&schema, settings.backend().as_ref(), settings.path().as_deref());
+            transaction.delay();
+            for key in keys {
+                transaction.reset(key.as_str());
+            }
+            transaction.apply();
+            gio::Settings::sync();
+            imp.applying_portable_settings.set(false);
+            self.adopt_imported_app_settings()?;
+            self.write_cli_config()
+                .map_err(|_| gettext("Could not save sync preferences for the command line."))?;
+        }
+        Ok(())
     }
 
     fn backup_restore_ready(&self) -> bool {
@@ -4763,7 +4975,9 @@ impl MomentumWindow {
     }
 
     pub fn migrate_nextcloud_folder(&self) {
-        if std::env::var_os("MOMENTUM_DEMO").is_some() || crate::prefs::sync_method(&self.imp().settings) != "nextcloud"
+        if self.imp().local_reset_active.get()
+            || std::env::var_os("MOMENTUM_DEMO").is_some()
+            || crate::prefs::sync_method(&self.imp().settings) != "nextcloud"
         {
             return;
         }
@@ -4778,6 +4992,11 @@ impl MomentumWindow {
                 #[weak(rename_to = win)]
                 self,
                 move |_, _| {
+                    if win.imp().local_reset_active.get()
+                        || crate::prefs::sync_method(&win.imp().settings) != "nextcloud"
+                    {
+                        return;
+                    }
                     if win.imp().syncing.replace(true) {
                         win.toast(&gettext("A sync operation is already running"));
                         return;
@@ -4790,6 +5009,7 @@ impl MomentumWindow {
                     let source = win.nextcloud_settings();
                     let mut settings = source.clone();
                     let cancellation = momentum_core::SyncCancellation::new();
+                    *win.imp().nextcloud_cancellation.borrow_mut() = Some(cancellation.clone());
                     let (progress, cancelled, cancel_handler) = win.folder_copy_progress(cancellation.clone());
                     progress.present(Some(&win));
                     let engine = win.engine();
@@ -4805,7 +5025,11 @@ impl MomentumWindow {
                             .await;
                             progress.disconnect(cancel_handler);
                             progress.close();
+                            win.imp().nextcloud_cancellation.borrow_mut().take();
                             win.imp().syncing.set(false);
+                            if win.imp().local_reset_active.get() {
+                                return;
+                            }
                             match result {
                                 Ok(Ok(report)) => {
                                     win.apply_folder_copy_report(&source, &report, cancelled.get());

@@ -77,6 +77,68 @@ class CoordinatorTransportTest {
         } finally { server.close(); serving.join(5_000); fixture.close() }
     }
 
+    @Test fun localResetStopsActiveSyncBeforeChangingDataAndKeepsExports() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val drained = CompletableDeferred<List<String>>()
+        val fixture = Fixture(exchangeNextcloud = { engine, _, token, _ ->
+            entered.complete(Unit)
+            try {
+                runBlocking {
+                    withTimeout(5_000) { while (!token.isCancelled()) delay(10) }
+                }
+            } finally { drained.complete(engine.allTasks().map { it.title }) }
+        })
+        try {
+            fixture.connect(43210)
+            fixture.repo.updateSettings { it.copy(appearance = Appearance.Dark) }
+            val id = fixture.repo.create(TaskDraft("Task to erase", "INBOX_PROJECT", null, null, null,
+                0.0, "", emptyList(), emptyList()), View.Today).id!!
+            val backup = File(fixture.context.cacheDir, "reset-export-${UUID.randomUUID()}.json")
+            try {
+                fixture.repo.exportBackup(backup)
+                val exported = backup.readText()
+                fixture.repo.restoreBackup(backup)
+                assertTrue(fixture.repo.read { hasBackupRecovery() })
+                fixture.platform.syncNow()
+                withTimeout(5_000) { entered.await() }
+                fixture.platform.resetOnThisDevice(eraseTasks = true, resetSettings = false) {
+                    assertTrue(drained.isCompleted)
+                    assertEquals(listOf("Task to erase"), drained.await())
+                    assertEquals(SyncProvider.Off, fixture.repo.settings().provider)
+                }
+                assertEquals(SyncProvider.Off, fixture.repo.settings().provider)
+                assertEquals(Appearance.Dark, fixture.repo.settings().appearance)
+                assertNotNull(fixture.platform.connection())
+                assertNull(fixture.repo.detail(id))
+                assertFalse(fixture.repo.read { hasBackupRecovery() })
+                assertEquals(exported, backup.readText())
+            } finally { backup.delete() }
+        } finally { fixture.close() }
+    }
+
+    @Test fun localDefaultsResetKeepsTasksAndForgetsCredentials() = runBlocking {
+        val fixture = Fixture()
+        try {
+            fixture.connect(43210)
+            fixture.repo.updateSettings { it.copy(appearance = Appearance.Dark, compact = true) }
+            fixture.repo.updatePreferences { it.copy(sort = SortKey.TITLE) }
+            fixture.repo.setSettingsSync(true)
+            val vault = SecretVault(fixture.directory)
+            val savedConnection = requireNotNull(fixture.platform.connection())
+            assertTrue(vault.set("app-key", "AA=="))
+            val id = fixture.repo.create(TaskDraft("Task to keep", "INBOX_PROJECT", null, null, null,
+                0.0, "", emptyList(), emptyList()), View.Today).id!!
+            fixture.platform.resetOnThisDevice(eraseTasks = false, resetSettings = true)
+            assertNotNull(fixture.repo.detail(id))
+            assertEquals(AppSettings(), fixture.repo.settings())
+            assertEquals(SortKey.MANUAL, fixture.repo.read { preferences().sort })
+            assertFalse(fixture.repo.read { settingsSyncStatus().enabled })
+            assertNull(fixture.platform.connection())
+            assertNull(vault.markConnectionOptimizedIfCurrent(savedConnection))
+            assertNull(vault.get("app-key"))
+        } finally { fixture.close() }
+    }
+
     @Test fun syncSetupFailureCannotKeepAPostedPrivateReminderAfterOptOut() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         org.junit.Assume.assumeTrue("OS tests require an explicitly disposable emulator",
@@ -282,7 +344,12 @@ class CoordinatorTransportTest {
         } finally { server.close(); serving.join(5_000); fixture.close() }
     }
 
-    private class Fixture(allowDisposableNotifications: Boolean = false) {
+    private class Fixture(
+        allowDisposableNotifications: Boolean = false,
+        exchangeNextcloud: (Engine, NextcloudSettings, SyncCancellation, ULong) -> Unit = { engine, connection, token, budget ->
+            engine.syncNextcloudWithBudget(connection, token, budget)
+        },
+    ) {
         private val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         init {
@@ -301,7 +368,7 @@ class CoordinatorTransportTest {
         val repo = MomentumRepository(context, directory)
         val statusDirectory = File(directory, "status-receipts").also { check(it.mkdirs()) }
         val statusFile = AtomicFile(File(statusDirectory, "android-platform-state.json"))
-        val platform = PlatformCoordinator(context, repo, allowDisposableNotifications, statusFile)
+        val platform = PlatformCoordinator(context, repo, allowDisposableNotifications, statusFile, exchangeNextcloud = exchangeNextcloud)
         suspend fun connect(port: Int) {
             repo.updateSettings(AppSettings(automaticSync = false))
             platform.saveConnection(NextcloudSettings("http://127.0.0.1:$port", "fixture-user", "fixture-password", "Momentum", false, null))

@@ -2571,6 +2571,19 @@ impl Engine {
             eprintln!("store edit failed: {error}");
         }
     }
+    /// Active and archived IDs for withdrawing device notifications after an erase.
+    pub fn local_task_ids(&self) -> Vec<String> {
+        let g = self.lock();
+        g.store
+            .state
+            .task
+            .ids
+            .iter()
+            .chain(listing::archived_task_ids(&g.store))
+            .cloned()
+            .collect()
+    }
+
     /// Read access to the store for the parts of the GTK app that still talk to it directly.
     pub fn with_store<T>(&self, f: impl FnOnce(&Store) -> T) -> T {
         f(&self.lock().store)

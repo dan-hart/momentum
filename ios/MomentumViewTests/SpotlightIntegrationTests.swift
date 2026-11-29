@@ -42,6 +42,18 @@ import XCTest
         XCTAssertTrue(client.updates[0].indexed.isEmpty)
     }
 
+    func testDeviceEraseRemovesTheSpotlightDomainAndStopsReindexingOldDocuments() async throws {
+        let client = RecordingSystemSearchIndex()
+        let indexer = MobileSpotlightIndexer(client: client)
+        await indexer.replace([
+            MobileSearchDocument(id: "task-1", title: "One", project: nil, dueDay: nil, notes: nil),
+        ])
+        try await indexer.eraseTaskIndex()
+        let reindex = try XCTUnwrap(client.reindexProvider)
+        XCTAssertEqual(client.reconciliations.map(\.count), [1, 0])
+        XCTAssertTrue(reindex(nil).isEmpty)
+    }
+
     func testIndexerWritesOnlyChangedAndNewDocumentsAfterInitialReconciliation() async {
         let client = RecordingSystemSearchIndex()
         let indexer = MobileSpotlightIndexer(client: client)
@@ -221,4 +233,5 @@ private final class SearchResults: @unchecked Sendable {
 @MainActor private final class RecordingMobileSpotlightIndexer: MobileSpotlightIndexing {
     var batches: [[MobileSearchDocument]] = []
     func replace(_ documents: [MobileSearchDocument]) async { batches.append(documents) }
+    func eraseTaskIndex() async throws { batches.append([]) }
 }

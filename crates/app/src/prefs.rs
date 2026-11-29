@@ -901,6 +901,11 @@ impl Default for MomentumPrefs {
 }
 
 impl MomentumPrefs {
+    pub(crate) fn credential_io_in_progress(&self) -> bool {
+        let imp = self.imp();
+        imp.password_save.borrow().busy() || imp.encryption_save.borrow().busy()
+    }
+
     pub fn present(&self, parent: Option<&impl IsA<gtk::Widget>>) {
         if let Some(owner) = parent
             .and_then(|parent| parent.root())

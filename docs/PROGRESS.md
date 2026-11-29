@@ -1,5 +1,43 @@
 # Momentum progress and handoff
 
+## 2026-11-29 — Device-only data and settings reset (F-084)
+
+- Local implementation on `task/0.5.0` based on `8ce2cd2` adds three confirmed
+  actions to Data & Backups on Linux, macOS, iOS and Android. Sync Off persists
+  before any erase or settings reset. Device-local reset generates no remote
+  deletion operations. Task-only deletion keeps saved connections with sync off.
+- Shared storage commits tasks, pending changes, private backup recovery, and
+  notification claims together. Task erasure clears local nearby queues,
+  Nextcloud's cached task snapshot, and its interrupted-write scratch files.
+  Restoring defaults clears local app preferences, saved sync credentials, and
+  nearby pairings. Existing remote protocol safety pins still prevent accidental
+  downgrade if a user later reconnects to an upgraded server.
+- With disposable data, shared regressions check reopening, removal of private
+  recovery, preservation of an explicit export, preservation of pending tasks
+  on settings-only reset, and rollback after interrupting the store transaction.
+  The final all-features, all-targets Rust workspace run excluding GTK passed
+  490 tests with five opt-in skips, including the CLI and UniFFI crates. The
+  English/German gettext catalog and extraction checks pass.
+- Linux: the arm64 Broadway workspace run passed 638 tests, including 144 GTK
+  tests, with seven opt-in skips. This covers cancellation, the persistent Off
+  setting, and cancellation of a queued server replacement. A focused rerun
+  passed after the final GTK label and isolated-window fixture changes. It
+  checks the rendered row, confirmation, CLI config, and cleared tasks and
+  preferences. Spoken accessibility and live credential-service checks remain open.
+- macOS: final unsigned Debug Xcode build and 24 focused MomentumKit tests
+  passed with regenerated bindings. An earlier pass ran all 277 MomentumKit
+  tests before moving the disk operation off the main actor. Live confirmation,
+  accessibility interaction, and installed TestFlight readback remain open.
+- iOS: the final shipping Debug simulator build contains arm64 and x86_64.
+  Thirteen Backup and Spotlight integration tests passed on iOS 26.5 with the
+  final Rust code. The Swift package suite passed 178 tests. Physical-device
+  Keychain and notification readback, touch, and spoken accessibility remain open.
+- Android: final debug app and test APKs built with regenerated host and Android
+  bindings. All 123 JVM tests and 13 selected instrumentation cases passed on
+  an isolated arm64 API 37 emulator with a 16 KiB page size. Lint reported zero
+  errors and 19 warnings. Physical, spoken accessibility, and live provider
+  checks remain open.
+
 ## 2026-11-25 — 0.5.0 translation CI (B-194)
 
 - GitHub Actions failed the Linux callback extraction test at `d792edd`. The

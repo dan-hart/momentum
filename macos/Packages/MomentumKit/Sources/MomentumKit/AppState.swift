@@ -58,6 +58,13 @@ public enum Confirmation: Identifiable, Equatable, Sendable {
     }
 }
 
+public enum LocalDataReset: CaseIterable, Sendable {
+    case deleteTasks, restoreSettings, eraseAll
+
+    public var eraseTasks: Bool { self != .restoreSettings }
+    public var resetSettings: Bool { self != .deleteTasks }
+}
+
 @MainActor
 @Observable
 public final class AppState {
@@ -111,6 +118,8 @@ public final class AppState {
     /// Names for the Edit menu's "Undo …" item, by undo batch id.
     private var undoNames: [UInt64: String] = [:]
     private var syncDebounce: Task<Void, Never>?
+    private var nextcloudTask: Task<Void, Never>?
+    private var nextcloudCancellation: SyncCancellation?
     private var syncHintPending = false
     private var tickTimer: Timer?
     private var periodicSync: Timer?
@@ -220,7 +229,8 @@ public final class AppState {
             prefs.writeCliConfig(to: dataDir)
             fileWatcher = FileWatcher(file: dataDir.appendingPathComponent("pending.json")) { [weak self] in
                 Task { @MainActor in
-                    guard let self, !self.isSyncing, self.engine.reloadFromDisk() else { return }
+                    guard let self, !self.isResettingLocalData, !self.isSyncing,
+                          self.engine.reloadFromDisk() else { return }
                     self.refresh()
                 }
             }
@@ -278,6 +288,7 @@ public final class AppState {
     public func setMainWindowVisible(_ visible: Bool) {
         guard visible != mainWindowVisible else { return }
         mainWindowVisible = visible
+        guard !isResettingLocalData else { return }
         if !visible { engine.stopNextcloudPush() }
         applyP2pSetting()
         updateBackgroundActivity()
@@ -340,6 +351,7 @@ public final class AppState {
     /// A preference changed somewhere (Settings, `defaults write`): re-read the ones the
     /// core and the views depend on.
     public func preferencesChanged() {
+        guard !isResettingLocalData else { return }
         do { try stageNativeAppSettings() }
         catch { appSettingsError = Strings.error(error) }
         appSettingsSync = engine.settingsSyncStatus()
@@ -569,7 +581,7 @@ public final class AppState {
         _ = folderCopyOperation?.cancel()
     }
     public var canCopyFolder: Bool {
-        !isDemo && !syncInProgress && prefs.nextcloud(keychain: keychain) != nil
+        !isDemo && !isResettingLocalData && !syncInProgress && prefs.nextcloud(keychain: keychain) != nil
             && defaults.string(forKey: PrefKey.nextcloudFolder) != "momentum"
     }
 
@@ -627,6 +639,7 @@ public final class AppState {
 
     /// The engine already applied the socket command. Refresh system integrations too.
     public func cliStoreChanged() {
+        guard !isResettingLocalData else { return }
         prefs.readCliConfig(from: dataDir)
         changed()
     }
@@ -926,6 +939,7 @@ public final class AppState {
     }
 
     public func tick() {
+        guard !isResettingLocalData else { return }
         if engine.dayChanged() {
             _ = engine.spawnRepeats()
             changed()
@@ -934,7 +948,7 @@ public final class AppState {
         syncStatus = engine.syncStatus()
     }
     public func checkReminders() {
-        guard let notifier else { return }
+        guard !isResettingLocalData, let notifier else { return }
         let reminders = engine.dueReminders()
         for reminder in reminders {
             notifier.reminder(reminder)
@@ -1015,6 +1029,7 @@ public final class AppState {
     }
 
     public func sync() {
+        guard !isResettingLocalData else { return }
         automaticSyncAttemptAt = ProcessInfo.processInfo.systemUptime
         guard !isDemo else {
             toast(String(localized: "Sync is unavailable in preview mode. Open Momentum normally to sync your tasks.", bundle: .module))
@@ -1051,29 +1066,36 @@ public final class AppState {
             prefs.rememberOptimizedConnection(prefs.nextcloudConnectionIdentity)
         }
         let connection = settings
-        runNextcloud { engine in try engine.syncNextcloud(settings: connection) }
+        let cancellation = SyncCancellation()
+        runNextcloud(cancellation: cancellation) { engine in
+            try engine.syncNextcloudCancellable(settings: connection, cancellation: cancellation)
+        }
     }
 
     /// Publish this Mac's tasks as the server copy, keeping the damaged copy on the
     /// server as sync-data.json.damaged. Offered only for a damaged server copy, after
     /// the person confirmed that this Mac's tasks should win.
     public func replaceServerCopy() {
-        guard !isDemo, !isSyncing, let settings = prefs.nextcloud(keychain: keychain) else { return }
-        runNextcloud { engine in
-            try engine.replaceRemoteSyncFile(settings: settings, cancellation: SyncCancellation())
+        guard !isDemo, !isResettingLocalData, !isSyncing,
+              let settings = prefs.nextcloud(keychain: keychain) else { return }
+        let cancellation = SyncCancellation()
+        runNextcloud(cancellation: cancellation) { engine in
+            try engine.replaceRemoteSyncFile(settings: settings, cancellation: cancellation)
         }
     }
 
     @discardableResult
-    func runNextcloud(_ work: @escaping @Sendable (Engine) throws -> SyncReport) -> Task<Void, Never> {
+    func runNextcloud(cancellation: SyncCancellation? = nil,
+                      _ work: @escaping @Sendable (Engine) throws -> SyncReport) -> Task<Void, Never> {
         isSyncing = true
+        nextcloudCancellation = cancellation
         // Keep progress tied to this exchange, even when polls finish in quick succession.
         let progress = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             self?.syncIsSlow = true
         }
         let engine = self.engine
-        return Task { [weak self] in
+        let task = Task { [weak self] in
             let result = await Task.detached(priority: .utility) { () -> Result<SyncReport, Error> in
                 do { return .success(try work(engine)) } catch { return .failure(error) }
             }.value
@@ -1081,6 +1103,9 @@ public final class AppState {
             guard let self else { return }
             self.isSyncing = false
             self.syncIsSlow = false
+            self.nextcloudTask = nil
+            self.nextcloudCancellation = nil
+            guard !self.isResettingLocalData else { return }
             self.refreshAppSettings()
             switch result {
             case .success(let r):
@@ -1108,6 +1133,8 @@ public final class AppState {
             }
             self.applyP2pSetting()
         }
+        nextcloudTask = task
+        return task
     }
     public func dismissBanner() {
         banner = nil
@@ -1139,8 +1166,85 @@ public final class AppState {
 
     // MARK: Backup
 
-    public var canRestoreBackup: Bool { sheet == nil && !folderCopyInProgress }
+    public var canRestoreBackup: Bool { sheet == nil && !folderCopyInProgress && !isResettingLocalData }
     public private(set) var hasBackupRecovery = false
+    public private(set) var isResettingLocalData = false
+    public var canResetLocalData: Bool { canRestoreBackup && !isDemo }
+
+    public func resetLocalData(_ action: LocalDataReset) async throws {
+        guard canResetLocalData else { throw CoreError.Busy }
+        isResettingLocalData = true
+
+        defaults.set(SyncMethod.off.rawValue, forKey: PrefKey.syncMethod)
+        selectedSyncMethod = .off
+        let offConfig = Result { try prefs.writeCliConfigChecked(to: dataDir) }
+        syncDebounce?.cancel()
+        syncDebounce = nil
+        syncHintPending = false
+        _ = nextcloudCancellation?.cancel()
+        let exchange = nextcloudTask
+        let engine = self.engine
+        let stopTransport = Task.detached(priority: .utility) {
+            _ = engine.cancelNextcloud()
+            engine.p2pStop()
+        }
+
+        await reminders.suspendForLocalReset()
+        await stopTransport.value
+        await exchange?.value
+        nearbySyncing = false
+        p2pInfo = nil
+        pairingCode = nil
+        refreshDevices()
+        syncError = nil
+        syncFailureKind = nil
+        banner = nil
+        var tasksErased = false
+        var settingsRestored = false
+        defer {
+            reminders.finishLocalReset(eraseTasks: tasksErased, resetSettings: settingsRestored)
+            isResettingLocalData = false
+            preferencesChanged()
+            refreshBackupRecovery()
+        }
+
+        try offConfig.get()
+        if action.resetSettings {
+            try keychain.deleteChecked(Keychain.nextcloud)
+            try keychain.deleteChecked(Keychain.encryption)
+            try keychain.deleteNearbySyncCredentials()
+        }
+        try await Task.detached(priority: .userInitiated) {
+            try engine.resetLocalData(eraseTasks: action.eraseTasks, resetSettings: action.resetSettings)
+        }.value
+        if action.eraseTasks {
+            tasksErased = true
+            undoNames.removeAll()
+            toasts.removeAll()
+            confirmation = nil
+            pendingSearchTaskId = nil
+            searchText = ""
+            go(to: .today)
+            indexer?.clearTaskIndex()
+            let remainingTasks = engine.allTasks()
+            if !remainingTasks.isEmpty { indexer?.reindex(remainingTasks) }
+            notifier?.clearTaskNotifications()
+        }
+        if action.resetSettings {
+            settingsRestored = true
+            Preferences.restoreDefaults(defaults)
+            projectsExpanded = true
+            tagsExpanded = true
+            pendingNativeSettingsIntent = nil
+            nativeSettingsStageError = nil
+            appSettingsError = nil
+            // The reset payload has no prior portable values. Seed from the native
+            // defaults, never from values retained in the old preferences.
+            lastNativeSettings = nil
+            try stageNativeAppSettings(explicit: true)
+            try prefs.writeCliConfigChecked(to: dataDir)
+        }
+    }
 
     public func refreshBackupRecovery() { hasBackupRecovery = engine.hasBackupRecovery() }
 
@@ -1186,7 +1290,7 @@ public final class AppState {
     /// sync is off, only while the window is showing. `manual` is Sync Now: it may start
     /// the transport for one exchange even while automatic sync is paused.
     public func applyP2pSetting(manual: Bool = false) {
-        let want = !isDemo && prefs.p2pEnabled && !isSyncing && (manual || mainWindowVisible || prefs.backgroundSync)
+        let want = !isDemo && !isResettingLocalData && prefs.p2pEnabled && !isSyncing && (manual || mainWindowVisible || prefs.backgroundSync)
         if want, !engine.p2pRunning() {
             do {
                 p2pInfo = try engine.p2pStart(
@@ -1208,6 +1312,7 @@ public final class AppState {
         syncStatus = engine.syncStatus()
     }
     public func handle(_ event: P2pEvent) {
+        guard !isResettingLocalData else { return }
         switch event {
         case .syncStarted:
             guard prefs.p2pEnabled, !isDemo else { return }

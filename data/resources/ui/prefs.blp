@@ -345,6 +345,35 @@ template $MomentumPrefs: Adw.PreferencesDialog {
         start-icon-name: "document-open-symbolic";
       }
     }
+
+    Adw.PreferencesGroup {
+      title: _("Reset This Device");
+      description: _("Sync will be turned off first and stay off. This affects only this device. Synced copies and exported files stay as they are.");
+
+      Adw.ButtonRow {
+        use-markup: false;
+        title: _("Delete All Task Data");
+        start-icon-name: "user-trash-symbolic";
+        action-name: "app.delete-task-data";
+        styles ["destructive-action"]
+      }
+
+      Adw.ButtonRow {
+        use-markup: false;
+        title: _("Restore Default Settings");
+        start-icon-name: "edit-undo-symbolic";
+        action-name: "app.reset-app-settings";
+      }
+
+      Adw.ButtonRow {
+        use-markup: false;
+        title: _("Erase All Data and Settings");
+        start-icon-name: "user-trash-symbolic";
+        action-name: "app.erase-local-data";
+        styles ["destructive-action"]
+      }
+    }
+
   }
 
   Adw.PreferencesPage integrations_page {

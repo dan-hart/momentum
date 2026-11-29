@@ -39,6 +39,9 @@
 "Import app settings" = "App-Einstellungen importieren";
 "Export app settings" = "App-Einstellungen exportieren";
 "Data storage" = "Datenspeicher";
+"Delete All Task Data" = "Alle Aufgabendaten löschen";
+"Restore Default Settings" = "Standardeinstellungen wiederherstellen";
+"Erase All Data & Settings" = "Alle Daten und Einstellungen löschen";
 "App & Integrations" = "App & Integrationen";
 "Keyboard Shortcuts" = "Tastaturkurzbefehle";
 "Keep running in the background" = "Im Hintergrund weiterlaufen";

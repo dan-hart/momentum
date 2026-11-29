@@ -51,6 +51,18 @@ import Observation
         Task { await coordinator.cancelPendingRefresh() }
     }
 
+    func suspendForLocalReset() async {
+        await coordinator?.suspendForLocalReset()
+    }
+
+    func eraseOwnedRequests() async -> Bool {
+        await coordinator?.eraseOwnedRequests() ?? false
+    }
+
+    func resumeAfterLocalReset() async {
+        await coordinator?.resumeAfterLocalReset()
+    }
+
     func refresh() async {
         guard let coordinator else { return }
         refreshes += 1

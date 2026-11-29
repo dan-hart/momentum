@@ -35,6 +35,9 @@ channels are verified in PROGRESS. Broader manual/device acceptance remains sepa
 - Severity is high because an unverified or incorrectly selected backup can leave users without the recovery they expect.
 - Across the four apps, compare a completed export with actual readback at the selected destination. Restoring a valid but unintended backup previously depended on the user having exported their current workspace separately.
 - F-079 verifies saved bytes where the destination supports readback. Task replacement includes a private verified recovery copy in the shared durability transaction. Test malformed inputs, failed writes, forced termination, and recovery with pending edits. Platform evidence is recorded in PROGRESS.
+- The device-only task erase in F-084 removes the private recovery copy as part
+  of the same store transaction that clears tasks. An interrupted erase recovers
+  the previous task image and recovery copy together.
 
 ## B-192 — Task-action focus and save failure feedback
 

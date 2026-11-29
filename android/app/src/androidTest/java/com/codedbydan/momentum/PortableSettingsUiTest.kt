@@ -119,4 +119,46 @@ class PortableSettingsUiTest {
         } finally { vm.platform.foreground(false); repo.close(); directory.deleteRecursively() }
     }
 
+    @Test fun deviceEraseConfirmsScopeAndKeepsSyncOnUntilConfirmed() = runBlocking {
+        val directory = File(app.cacheDir, "device-reset-ui-${UUID.randomUUID()}")
+        val repo = MomentumRepository(app, directory)
+        lateinit var vm: MomentumViewModel
+        try {
+            repo.updateSettings { it.copy(provider = SyncProvider.Nextcloud, automaticSync = false, appearance = Appearance.Dark) }
+            val id = repo.create(TaskDraft("Local erase fixture", "INBOX_PROJECT", null, null, null, 0.0, "",
+                emptyList(), emptyList()), View.Today).id!!
+            val orphan = UUID.randomUUID().toString()
+            val drafts = DraftStore(directory)
+            drafts.write(orphan, EditorDraft(title = "Unsubmitted fixture"))
+            val transferDirectory = File(directory, "android-backup-scratch").also { assertTrue(it.mkdirs()) }
+            val staleTransfers = listOf("import-${UUID.randomUUID()}.json", "export-${UUID.randomUUID()}.json",
+                ".momentum-backup-${UUID.randomUUID()}.tmp").map {
+                File(transferDirectory, it).apply { writeText("Private staging fixture") }
+            }
+            val unrelatedFile = File(transferDirectory, "import-user-export.json").apply { writeText("User backup") }
+            compose.runOnUiThread { vm = MomentumViewModel(app, SavedStateHandle(), repo, {}, {}) }
+            compose.setContent {
+                val state by vm.state.collectAsState()
+                MomentumTheme(state.snapshot?.settings ?: AppSettings()) { SettingsScreen(state, vm) }
+            }
+            compose.waitUntil(10_000) { vm.state.value.snapshot != null && !vm.state.value.loading }
+            compose.onNodeWithText(app.getString(R.string.settings_data)).performScrollTo().performClick()
+            val erase = compose.onNodeWithText(app.getString(R.string.local_reset_all))
+            erase.performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.local_reset_scope)).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+            assertNotNull(repo.detail(id))
+            assertNotNull(drafts.read(orphan))
+            assertEquals(SyncProvider.Nextcloud, repo.settings().provider)
+            erase.performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.local_reset_confirm)).performClick()
+            compose.waitUntil(10_000) { vm.state.value.settingsFeedback == R.string.local_reset_all_done && !vm.state.value.busy }
+            assertNull(repo.detail(id))
+            assertNull(drafts.read(orphan))
+            assertTrue("Only app-owned backup scratch should be erased", staleTransfers.none(File::exists))
+            assertEquals("User backup", unrelatedFile.readText())
+            assertEquals(AppSettings(), repo.settings())
+        } finally { vm.platform.foreground(false); repo.close(); directory.deleteRecursively() }
+    }
+
 }

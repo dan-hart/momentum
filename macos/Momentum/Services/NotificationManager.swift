@@ -76,6 +76,11 @@ final class NotificationManager: NSObject, Notifier, UNUserNotificationCenterDel
         NSApp.dockTile.badgeLabel = count == 0 ? nil : "\(count)"
     }
 
+    func clearTaskNotifications() {
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+
     private func post(id: String, _ content: UNMutableNotificationContent) {
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
             if let error { NSLog("notification: \(error)") }

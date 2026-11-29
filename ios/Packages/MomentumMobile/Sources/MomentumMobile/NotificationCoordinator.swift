@@ -11,6 +11,7 @@ public actor NotificationCoordinator {
     private let formatContent: @Sendable (NotificationContent) -> NotificationText
     private var running: Task<Void, Never>?
     private var dirty = false
+    private var localResetSuspended = false
     public private(set) var status = NotificationSchedulingStatus()
 
     public init(core: any NotificationSchedulingCore, center: any NotificationSchedulingCenter,
@@ -24,6 +25,7 @@ public actor NotificationCoordinator {
 
     /// Coalesce edits/foreground events, including events arriving during cancellation.
     public func requestRefresh() {
+        guard !localResetSuspended else { return }
         dirty = true
         if running == nil { startDrain() }
     }
@@ -45,6 +47,33 @@ public actor NotificationCoordinator {
     public func cancelPendingRefresh() {
         dirty = false
         running?.cancel()
+    }
+
+    public func suspendForLocalReset() async {
+        localResetSuspended = true
+        cancelPendingRefresh()
+        _ = await waitUntilIdle()
+    }
+
+    public func resumeAfterLocalReset() {
+        localResetSuspended = false
+    }
+
+    /// Task erase also discards the core scheduling ledger. Scope cleanup using
+    /// the app's OS identifier namespace, including delivered and malformed entries.
+    public func eraseOwnedRequests() async -> Bool {
+        guard localResetSuspended else { return false }
+        do {
+            let pending = try await center.pendingRequests()
+            let delivered = try await center.deliveredRequests()
+            let owned = Set((pending + delivered).map(\.identifier).filter {
+                $0.hasPrefix(NotificationIdentity.prefix)
+            })
+            return await cancelAndVerify(owned)
+        } catch {
+            status.issues.insert(.observationsUnavailable)
+            return false
+        }
     }
 
     private func startDrain() {

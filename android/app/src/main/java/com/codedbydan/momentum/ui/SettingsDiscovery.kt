@@ -32,6 +32,8 @@ internal val settingsLabels = linkedMapOf(
     "sync.settings" to R.string.sync_app_settings,
     "data.summary" to R.string.automation_title, "data.tasks-import" to R.string.import_backup, "data.tasks-export" to R.string.export_backup,
     "data.settings-import" to R.string.import_app_settings, "data.settings-export" to R.string.export_app_settings,
+    "data.delete-tasks" to R.string.local_reset_tasks, "data.reset-settings" to R.string.local_reset_settings,
+    "data.erase-all" to R.string.local_reset_all,
     "integrations.shortcuts" to R.string.keyboard_shortcuts,
     "integrations.system-search" to R.string.system_search, "about.app" to R.string.about,
     "about.source" to R.string.source_code, "about.issues" to R.string.report_issue,
@@ -56,6 +58,7 @@ internal val settingsCategoryDescriptions = mapOf("tasks" to R.string.settings_t
                 "integrations.system-search" -> resources.getString(R.string.system_search_hint)
                 "notifications.permission", "notifications.reminders" -> resources.getString(R.string.notification_hint)
                 "data.tasks-import", "data.settings-import", "data.settings-export" -> resources.getString(R.string.app_settings_scope)
+                "data.delete-tasks", "data.reset-settings", "data.erase-all" -> resources.getString(R.string.local_reset_overview)
                 else -> ""
             }, when(it.id) {
                 "appearance.theme" -> listOf(R.string.dynamic_color, R.string.system, R.string.light, R.string.dark).map(resources::getString)

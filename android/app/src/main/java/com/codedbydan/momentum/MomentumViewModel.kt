@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.InputStream
 import java.io.IOException
+import java.nio.file.Files
 import java.util.UUID
 
 enum class Tab { Today, Upcoming, Search, Settings }
@@ -42,6 +43,7 @@ data class UiState(
     val editorSaveFailed: Boolean = false,
     val importReady: Boolean = false,
     val importPreparing: Boolean = false,
+    val exportingBackup: Boolean = false,
     val settingsPage: String = "main",
     val settingsQuery: String = "",
     val settingsDestination: String? = null,
@@ -96,6 +98,8 @@ class MomentumViewModel(
     private var importFile: File? = null
     private var importPreparation: Job? = null
     private var importGeneration = 0L
+    private val backupScratchDirectory = if (repository.directory.canonicalFile == File(application.noBackupFilesDir, "tasks").canonicalFile)
+        application.cacheDir else File(repository.directory, "android-backup-scratch")
     private var editorView = restoreView(saved.get<String>("editor-view"), saved.get<String>("editor-context"))
     private data class FailedDraft(val id: String, val origin: View)
     private val failedDrafts = saved.get<ArrayList<String>>("failed-editor-references").orEmpty().chunked(3)
@@ -591,12 +595,14 @@ class MomentumViewModel(
         }
     }
     fun preferences(change: (com.codedbydan.momentum.core.Preferences) -> com.codedbydan.momentum.core.Preferences) = viewModelScope.launch {
+        if (mutable.value.restoring) return@launch
         try { repository.updatePreferences(change); notifyChanges(); refresh() } catch(e: Exception) { fail(e) }
     }
     fun settings(change: (AppSettings) -> AppSettings): Job {
         // Invalidate pending audio synchronously, before the DataStore write suspends.
         stopCompletionSound()
         return viewModelScope.launch {
+            if (mutable.value.restoring) return@launch
             try { repository.updateSettings(change); notifyChanges(); refresh() } catch(e: Exception) { fail(e) }
         }.also { soundSettingsJob = it }
     }
@@ -651,11 +657,14 @@ class MomentumViewModel(
         } catch(e: Exception) { fail(e) }
     }
     fun export(uri: Uri, includeSettings: Boolean = false, settingsOnly: Boolean = false) = viewModelScope.launch {
+        if (mutable.value.restoring || mutable.value.exportingBackup) return@launch
+        mutable.update { it.copy(exportingBackup = true) }
         try {
             val notice = withContext(Dispatchers.IO) {
                 val application = getApplication<Application>()
                 val resolver = application.contentResolver
-                val file = File(application.cacheDir, "export-${UUID.randomUUID()}.json")
+                Files.createDirectories(backupScratchDirectory.toPath())
+                val file = File(backupScratchDirectory, "export-${UUID.randomUUID()}.json")
                 try {
                     if(settingsOnly) repository.exportAppSettings(file) else repository.exportBackup(file, includeSettings)
                     resolver.openOutputStream(uri, "wt").use { output ->
@@ -671,7 +680,11 @@ class MomentumViewModel(
             }
             mutable.update { it.copy(notice = notice,
                 settingsFeedback = if(settingsOnly) R.string.app_settings_exported else null, error = null) }
-        } catch(e: Exception) { fail(e) }
+        } catch(e: Exception) {
+            fail(e)
+        } finally {
+            mutable.update { it.copy(exportingBackup = false) }
+        }
     }
     fun prepareImport(uri: Uri, settingsOnly: Boolean = false): Job {
         if(mutable.value.restoring) return viewModelScope.launch { }
@@ -680,12 +693,14 @@ class MomentumViewModel(
         importFile?.delete(); importFile = null
         mutable.update { it.copy(importReady = false, importPreparing = true) }
         return viewModelScope.launch {
-            val file = File(getApplication<Application>().cacheDir, "import-${UUID.randomUUID()}.json")
+            val file = File(backupScratchDirectory, "import-${UUID.randomUUID()}.json")
             var published = false
             try {
                 withContext(Dispatchers.IO) {
                     openImportSource(uri).use { input ->
                         requireNotNull(input)
+                        ensureActive()
+                        Files.createDirectories(backupScratchDirectory.toPath())
                         file.outputStream().use { output ->
                             val buffer = ByteArray(8192); var total = 0L
                             while(true) {
@@ -736,6 +751,64 @@ class MomentumViewModel(
     fun restoreRecoveryCopy() {
         if(mutable.value.importPreparing || mutable.value.importReady) return
         runBackupRestore { repository.restoreRecoveryCopy() }
+    }
+
+    fun resetOnThisDevice(eraseTasks: Boolean, resetSettings: Boolean) {
+        val current = mutable.value
+        if (current.editor != null || current.editorLoading || current.draftRecoveryPending ||
+            current.busy || current.importPreparing || current.importReady || current.exportingBackup ||
+            platform.state.value.migratingFolder) return
+        mutable.update { it.copy(busy = true, restoring = true, settingsFeedback = null, error = null, notice = null) }
+        if (resetSettings) stopCompletionSound()
+        viewModelScope.launch {
+            try {
+                soundSettingsJob?.join()
+                platform.resetOnThisDevice(eraseTasks, resetSettings) {
+                    eraseBackupScratchFiles(backupScratchDirectory)
+                    if (eraseTasks) eraseLocalDrafts()
+                }
+                val feedback = when {
+                    eraseTasks && resetSettings -> R.string.local_reset_all_done
+                    eraseTasks -> R.string.local_reset_tasks_done
+                    else -> R.string.local_reset_settings_done
+                }
+                mutable.update { it.copy(settingsFeedback = feedback, notice = null) }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                fail(IllegalStateException(getApplication<Application>().getString(R.string.local_reset_failed)))
+            } finally {
+                mutable.update { it.copy(busy = false, restoring = false) }
+                refresh()
+                notifyChanges()
+                resumeCapture()
+            }
+        }
+    }
+
+    private suspend fun eraseLocalDrafts() = withContext(Dispatchers.Main.immediate) {
+        persistJob?.cancelAndJoin()
+        captureLock.withLock {
+            withContext(Dispatchers.IO) { draftLock.withLock { captures.eraseAll() } }
+            draftId = null
+            activeCaptureId = null
+            pendingCaptureCompletion = null
+            pendingOpen = null
+            pendingOpenSystemSearch = false
+            capturesLoaded = true
+            saved.remove<String>("editor-id")
+            saved.remove<String>("pending-open")
+            saved.remove<Boolean>("pending-open-system-search")
+            searchJob?.cancel()
+            saved.remove<String>("query")
+            saved.remove<String>("context")
+            saved["view"] = viewKey(View.Today)
+            saved["today-view"] = viewKey(View.Today)
+            saved.remove<String>("today-context")
+            taskFocusPlan = null
+            archiveLimit = 100u
+            mutable.update { it.copy(view = View.Today, query = "", selected = emptySet(), selecting = false,
+                taskFocusId = null, queuedCaptures = 0) }
+        }
     }
 
     private fun runBackupRestore(operation: suspend () -> Outcome) {

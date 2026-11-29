@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class SpotlightIndexer: SearchIndexer {
     private let index = CSSearchableIndex.default()
+    private let taskDomain = "com.codedbydan.Momentum.task"
     private var lastIds: Set<String> = []
     private var pending: Task<Void, Never>?
 
@@ -26,6 +27,16 @@ final class SpotlightIndexer: SearchIndexer {
         }
     }
 
+    func clearTaskIndex() {
+        pending?.cancel()
+        pending = nil
+        lastIds.removeAll()
+        // The system domain outlives this indexer and can hold items from earlier sessions.
+        index.deleteSearchableItems(withDomainIdentifiers: [taskDomain]) { error in
+            if let error { NSLog("spotlight clear: \(error)") }
+        }
+    }
+
     private func write(_ tasks: [TaskBrief]) {
         let items = tasks.map { t -> CSSearchableItem in
             let attrs = CSSearchableItemAttributeSet(contentType: .content)
@@ -36,7 +47,7 @@ final class SpotlightIndexer: SearchIndexer {
             attrs.textContent = t.notes
             attrs.keywords = t.project.map { [$0] }
             let item = CSSearchableItem(uniqueIdentifier: t.id,
-                                        domainIdentifier: "com.codedbydan.Momentum.task",
+                                        domainIdentifier: taskDomain,
                                         attributeSet: attrs)
             return item
         }

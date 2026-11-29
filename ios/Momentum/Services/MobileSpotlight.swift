@@ -24,6 +24,7 @@ typealias SystemSearchReindexProvider = @MainActor @Sendable ([String]?) -> [CSS
 
 @MainActor protocol MobileSpotlightIndexing: AnyObject {
     func replace(_ documents: [MobileSearchDocument]) async
+    func eraseTaskIndex() async throws
 }
 
 /// Keep the system Spotlight index behind one main-actor client so deletion and
@@ -112,6 +113,14 @@ typealias SystemSearchReindexProvider = @MainActor @Sendable ([String]?) -> [CSS
             // Never include task metadata in logs.
             NSLog("spotlight index update failed: %@", String(describing: error))
         }
+    }
+
+    func eraseTaskIndex() async throws {
+        // Invalidating the cached snapshot prevents Core Spotlight from asking us
+        // to reindex erased tasks and forces a full reconciliation if cleanup fails.
+        current = nil
+        try await client.reconcile([])
+        current = []
     }
 
     private static func item(_ document: MobileSearchDocument) -> CSSearchableItem {

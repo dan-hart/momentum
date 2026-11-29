@@ -23,6 +23,10 @@ extension EngineWorker {
         }
     }
 
+    public func resetLocalData(eraseTasks: Bool, resetSettings: Bool) throws {
+        try engine.resetLocalData(eraseTasks: eraseTasks, resetSettings: resetSettings)
+    }
+
     public func hasBackupRecovery() -> Bool { engine.hasBackupRecovery() }
 
     public func restoreBackupRecovery() throws -> Outcome {

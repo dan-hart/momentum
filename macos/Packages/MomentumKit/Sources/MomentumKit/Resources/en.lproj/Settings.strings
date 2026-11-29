@@ -39,6 +39,9 @@
 "Import app settings" = "Import app settings";
 "Export app settings" = "Export app settings";
 "Data storage" = "Data storage";
+"Delete All Task Data" = "Delete All Task Data";
+"Restore Default Settings" = "Restore Default Settings";
+"Erase All Data & Settings" = "Erase All Data & Settings";
 "App & Integrations" = "App & Integrations";
 "Keyboard Shortcuts" = "Keyboard Shortcuts";
 "Keep running in the background" = "Keep running in the background";

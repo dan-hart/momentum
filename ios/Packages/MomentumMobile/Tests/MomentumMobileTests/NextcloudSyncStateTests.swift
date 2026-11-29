@@ -6,6 +6,47 @@ import Testing
 @testable import MomentumMobile
 
 @Suite @MainActor struct NextcloudSyncStateTests {
+    @Test func localResetPersistsOffBeforeDrainingAnActiveExchange() async throws {
+        let fixture = SyncFixture()
+        defer { fixture.clean() }
+        await fixture.ready()
+        let syncing = Task { await fixture.state.syncNow() }
+        await fixture.operation.waitUntilRunning()
+
+        var drained = false
+        let reset = Task {
+            try await fixture.state.beginLocalReset()
+            drained = true
+        }
+        await fixture.operation.waitUntilCancelled()
+        #expect(fixture.defaults.string(forKey: PrefKey.syncMethod) == SyncMethod.off.rawValue)
+        #expect(fixture.state.provider == .off)
+        #expect(!drained)
+        await fixture.state.select(.nextcloud)
+        #expect(fixture.state.provider == .off)
+
+        fixture.operation.finish(.failure(CancellationError()))
+        try await reset.value
+        await syncing.value
+        #expect(drained)
+        fixture.state.resumeAfterRestore()
+        #expect(fixture.makeState().provider == .off)
+        #expect(try await fixture.store.load() == fixture.connection)
+    }
+
+    @Test func resettingSettingsForgetsTheSavedAndDraftConnections() async throws {
+        let fixture = SyncFixture()
+        defer { fixture.clean() }
+        await fixture.ready()
+        fixture.state.draft.password = "unsaved"
+        try await fixture.state.beginLocalReset()
+        try await fixture.state.forgetSavedConnection()
+        fixture.state.resumeAfterRestore()
+        #expect(fixture.state.draft == NextcloudConnection())
+        #expect(fixture.state.provider == .off)
+        #expect(try await fixture.store.load() == nil)
+    }
+
     @Test func cancellingWhileFolderCopyFactoryIsWaitingKeepsTheSavedConnection() async throws {
         let fixture = SyncFixture()
         defer { fixture.clean() }
@@ -882,6 +923,7 @@ private actor ConnectionMemory: NextcloudConnectionPersistence {
         if loadFailure { throw CocoaError(.fileReadNoPermission) }
         return value
     }
+    func remove() { value = nil }
     func save(_ value: NextcloudConnection) throws {
         saves += 1
         if saveFailure { throw CocoaError(.fileWriteNoPermission) }

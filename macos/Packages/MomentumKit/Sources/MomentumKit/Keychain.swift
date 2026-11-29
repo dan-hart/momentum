@@ -111,6 +111,13 @@ public struct Keychain: Sendable {
         try? deleteChecked(account)
     }
 
+    public func deleteNearbySyncCredentials() throws {
+        // Account names are defined by LibreSync's KeyStoreExt.
+        for account in ["app-key", "device-cert-der", "device-key-der"] {
+            try deleteChecked(account)
+        }
+    }
+
     public func deleteChecked(_ account: String) throws {
         let status = access.delete(query(account))
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainFailure.status(status) }

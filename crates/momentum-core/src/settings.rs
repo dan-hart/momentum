@@ -61,7 +61,7 @@ pub fn settings_directory() -> Vec<SettingsDestination> {
         ("sync", "folder-copy", all),
         (
             "data",
-            "tasks-import tasks-export settings-import settings-export summary",
+            "tasks-import tasks-export settings-import settings-export summary delete-tasks reset-settings erase-all",
             all,
         ),
         ("integrations", "shortcuts", all),

@@ -56,7 +56,7 @@ fn crash_writer_child() {
         save_extended(
             Path::new(&dir),
             image(&store),
-            Some(b"new recovery"),
+            RecoveryUpdate::Write(b"new recovery"),
             None,
             hold_for_kill,
         )
@@ -510,4 +510,36 @@ fn a_second_fresh_owner_cannot_publish_settings_under_a_different_identity() {
     assert_eq!(fs::read(dir.path().join(PORTABLE)).unwrap(), b"first");
     assert_eq!(fs::read(dir.path().join("meta.json")).unwrap(), metadata);
     assert!(!dir.path().join("state.json").exists() && !dir.path().join("pending.json").exists());
+}
+
+#[test]
+fn interrupted_erase_restores_task_image_recovery_and_notification_claims_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut before = Store::load(dir.path().to_path_buf());
+    add(&mut before, "Before");
+    before.save_with_backup_recovery(b"old recovery", None).unwrap();
+    fs::write(dir.path().join(NOTIFICATION_SCHEDULE), b"old schedule").unwrap();
+
+    let mut erased = before.clone();
+    erased.state = momentum_model::AppData::fresh();
+    erased.pending.clear();
+    let interrupted = std::panic::catch_unwind(|| {
+        save_extended(dir.path(), image(&erased), RecoveryUpdate::Delete, None, |step| {
+            if step == Step::Replaced(0) {
+                panic!("interruption");
+            }
+        })
+        .unwrap();
+    });
+    assert!(interrupted.is_err());
+    assert!(!dir.path().join(BACKUP_RECOVERY).exists());
+    assert!(!dir.path().join(NOTIFICATION_SCHEDULE).exists());
+
+    let reopened = Store::try_load(dir.path().to_path_buf()).unwrap();
+    assert_eq!(image(&reopened), image(&before));
+    assert_eq!(fs::read(dir.path().join(BACKUP_RECOVERY)).unwrap(), b"old recovery");
+    assert_eq!(
+        fs::read(dir.path().join(NOTIFICATION_SCHEDULE)).unwrap(),
+        b"old schedule"
+    );
 }

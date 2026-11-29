@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 pub(super) const FILES: [&str; 3] = ["state.json", "pending.json", "meta.json"];
 pub(super) const PORTABLE: &str = "portable-settings.json";
 pub(super) const BACKUP_RECOVERY: &str = "backup-recovery.json";
+const NOTIFICATION_SCHEDULE: &str = "notification-schedule.json";
+const NOTIFICATION_SCRATCH: &str = "notification-schedule.json.tmp";
+const OPTIONAL_FILES: [&str; 4] = [BACKUP_RECOVERY, PORTABLE, NOTIFICATION_SCHEDULE, NOTIFICATION_SCRATCH];
 const JOURNAL: &str = ".momentum-transaction";
 const LOCK: &str = ".momentum-store.lock";
 
@@ -152,12 +155,12 @@ fn journal_manifest(journal: &Path) -> io::Result<Manifest> {
     }
     let manifest: Manifest = serde_json::from_slice(&fs::read(journal.join("manifest.json"))?)?;
     let mut names = std::collections::HashSet::new();
-    if match manifest.optional_files.as_slice() {
-        [] => false,
-        [one] => one != PORTABLE && one != BACKUP_RECOVERY,
-        [first, second] => first != BACKUP_RECOVERY || second != PORTABLE,
-        _ => true,
-    } || (manifest.portable_only && manifest.optional_files != [PORTABLE])
+    let optional_files: Vec<_> = OPTIONAL_FILES
+        .into_iter()
+        .filter(|name| manifest.optional_files.iter().any(|entry| entry == name))
+        .collect();
+    if manifest.optional_files != optional_files
+        || (manifest.portable_only && manifest.optional_files != [PORTABLE])
         || (manifest.initialize_metadata && !manifest.portable_only)
         || manifest.version != 1
         || manifest
@@ -398,7 +401,7 @@ mod tests;
 
 /// Include private portable preferences in the same recovery boundary as tasks.
 pub(super) fn save_with_portable(dir: &Path, images: [Vec<u8>; 3], portable: &[u8]) -> io::Result<()> {
-    save_extended(dir, images, None, Some(portable), |_| {})
+    save_extended(dir, images, RecoveryUpdate::Keep, Some(portable), |_| {})
 }
 pub(super) fn read_backup_recovery(dir: &Path) -> io::Result<Option<Vec<u8>>> {
     let _lock = lock_dir(dir)?;
@@ -420,7 +423,17 @@ pub(super) fn save_with_recovery(
     recovery: &[u8],
     portable: Option<&[u8]>,
 ) -> io::Result<()> {
-    save_extended(dir, images, Some(recovery), portable, |_| {})
+    save_extended(dir, images, RecoveryUpdate::Write(recovery), portable, |_| {})
+}
+
+pub(super) fn save_without_recovery(dir: &Path, images: [Vec<u8>; 3], portable: Option<&[u8]>) -> io::Result<()> {
+    save_extended(dir, images, RecoveryUpdate::Delete, portable, |_| {})
+}
+
+enum RecoveryUpdate<'a> {
+    Keep,
+    Write(&'a [u8]),
+    Delete,
 }
 
 #[cfg(test)]
@@ -430,23 +443,37 @@ fn save_portable_with_hook(
     portable: &[u8],
     checkpoint: impl Fn(Step),
 ) -> io::Result<()> {
-    save_extended(dir, images, None, Some(portable), checkpoint)
+    save_extended(dir, images, RecoveryUpdate::Keep, Some(portable), checkpoint)
 }
 
 fn save_extended(
     dir: &Path,
     images: [Vec<u8>; 3],
-    recovery: Option<&[u8]>,
+    recovery: RecoveryUpdate<'_>,
     portable: Option<&[u8]>,
     checkpoint: impl Fn(Step),
 ) -> io::Result<()> {
     let _lock = lock_dir(dir)?;
     recover(dir)?;
-    let additional: Vec<_> = [(BACKUP_RECOVERY, recovery), (PORTABLE, portable)]
+    let copy = match recovery {
+        RecoveryUpdate::Write(bytes) => Some(bytes),
+        _ => None,
+    };
+    let additional = copy
+        .map(|bytes| (BACKUP_RECOVERY, bytes))
         .into_iter()
-        .filter_map(|(name, data)| data.map(|data| (name, data)))
+        .chain(portable.map(|bytes| (PORTABLE, bytes)));
+    let optional_files: Vec<_> = (!matches!(recovery, RecoveryUpdate::Keep))
+        .then_some(BACKUP_RECOVERY)
+        .into_iter()
+        .chain(portable.map(|_| PORTABLE))
+        .chain(
+            matches!(recovery, RecoveryUpdate::Delete)
+                .then_some([NOTIFICATION_SCHEDULE, NOTIFICATION_SCRATCH])
+                .into_iter()
+                .flatten(),
+        )
         .collect();
-    let optional_files: Vec<_> = additional.iter().map(|(name, _)| *name).collect();
     let journal = prepare(dir, &optional_files)?;
     let result = (|| {
         checkpoint(Step::Prepared);
@@ -457,7 +484,7 @@ fn save_extended(
         {
             write_synced(&dir.join(format!("{name}.tmp")), data)?;
         }
-        if let Some(expected) = recovery {
+        if let Some(expected) = copy {
             // Publish and verify the private copy before changing any live task file.
             // The undo journal rolls the copy back alongside the tasks on failure.
             let destination = dir.join(BACKUP_RECOVERY);
@@ -465,6 +492,14 @@ fn save_extended(
             sync_dir(dir)?;
             if fs::read(destination)? != expected {
                 return Err(io::Error::other("backup recovery copy failed verification"));
+            }
+        }
+        if matches!(recovery, RecoveryUpdate::Delete) {
+            for name in [BACKUP_RECOVERY, NOTIFICATION_SCHEDULE, NOTIFICATION_SCRATCH] {
+                let path = dir.join(name);
+                if regular_file(&path)? {
+                    fs::remove_file(path)?;
+                }
             }
         }
         for (index, name) in FILES.into_iter().chain(portable.map(|_| PORTABLE)).enumerate() {

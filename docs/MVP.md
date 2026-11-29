@@ -352,6 +352,13 @@ Open, New Task Here…, Edit…, Delete Project… (not Inbox). Tag: Open, Edit�
   the system font. macOS-managed menu bars and window titles retain system typography.
 - Backup: import and export task backup JSON. Import replaces local state and
   discards pending ops.
+- **Reset This Device** in Data & Backups. Delete All Task Data removes the local
+  workspace, archives, pending changes and the private recovery copy. Restore
+  Default Settings keeps tasks and clears this device's app preferences and saved
+  sync connections. Erase All Data & Settings does both. All three show a native
+  confirmation explaining device scope. After confirmation, the app persists
+  Sync Off and finishes stopping the active transports before applying changes.
+  Synced copies on servers and peers and already exported files remain available.
 
 ### 2.10 Appearance
 

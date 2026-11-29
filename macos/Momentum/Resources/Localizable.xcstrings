@@ -1,6 +1,126 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Delete All Task Data": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Aufgabendaten löschen"
+          }
+        }
+      }
+    },
+    "Restore Default Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standardeinstellungen wiederherstellen"
+          }
+        }
+      }
+    },
+    "Erase All Data & Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Daten und Einstellungen löschen"
+          }
+        }
+      }
+    },
+    "Permanently delete all tasks, archives, unsynced changes, and the in-app recovery copy. Other app settings and saved connections are kept.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Aufgaben, Archive, nicht synchronisierten Änderungen und die Wiederherstellungskopie in der App endgültig löschen. Andere App-Einstellungen und gespeicherte Verbindungen bleiben erhalten."
+          }
+        }
+      }
+    },
+    "Restore app settings to their defaults and remove saved sync credentials and device links from this Mac. Tasks are kept.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-Einstellungen auf die Standardwerte zurücksetzen und gespeicherte Zugangsdaten und Geräteverknüpfungen von diesem Mac entfernen. Aufgaben bleiben erhalten."
+          }
+        }
+      }
+    },
+    "Permanently delete all tasks, archives, unsynced changes, and the in-app recovery copy. Restore default settings and remove saved sync credentials and device links from this Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Aufgaben, Archive, nicht synchronisierten Änderungen und die Wiederherstellungskopie in der App endgültig löschen. Standardeinstellungen wiederherstellen und gespeicherte Zugangsdaten und Geräteverknüpfungen von diesem Mac entfernen."
+          }
+        }
+      }
+    },
+    "This affects only this Mac. Sync turns off before any changes and stays off until you turn it back on. Exported backups, cloud data, and data on other devices stay intact.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das betrifft nur diesen Mac. Die Synchronisierung wird vor allen Änderungen ausgeschaltet und bleibt aus, bis du sie wieder einschaltest. Exportierte Sicherungen, Cloud-Daten und Daten auf anderen Geräten bleiben erhalten."
+          }
+        }
+      }
+    },
+    "Reset complete. Sync is off on this Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurücksetzen abgeschlossen. Die Synchronisierung ist auf diesem Mac aus."
+          }
+        }
+      }
+    },
+    "Reset could not finish. %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Zurücksetzen konnte nicht abgeschlossen werden. %@"
+          }
+        }
+      }
+    },
+    "Resetting this Mac…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Mac wird zurückgesetzt …"
+          }
+        }
+      }
+    },
+    "Reset This Device": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät zurücksetzen"
+          }
+        }
+      }
+    },
+    "These actions affect only this Mac. Momentum turns off sync before making changes and leaves it off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Aktionen betreffen nur diesen Mac. Momentum schaltet die Synchronisierung vor allen Änderungen aus und lässt sie ausgeschaltet."
+          }
+        }
+      }
+    },
     "This task is archived or no longer available.": {
       "localizations": {
         "de": {

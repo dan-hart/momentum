@@ -14,12 +14,22 @@ public protocol Notifier: AnyObject {
     func reminder(_ due: ReminderDue)
     func morningSummary(_ summary: MorningSummary)
     func updateBadge(_ count: UInt32)
+    func clearTaskNotifications()
+}
+
+extension Notifier {
+    public func clearTaskNotifications() {}
 }
 
 /// Tasks offered to the system's own search.
 @MainActor
 public protocol SearchIndexer: AnyObject {
     func reindex(_ tasks: [TaskBrief])
+    func clearTaskIndex()
+}
+
+extension SearchIndexer {
+    public func clearTaskIndex() { reindex([]) }
 }
 
 /// Short audible feedback. The state object asks for it only when the preference is on.

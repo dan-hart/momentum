@@ -37,31 +37,31 @@ impl SearchDocument {
     }
 }
 
-/// Tasks in `archiveYoung` and `archiveOld` (kept in `state.rest` by momentum-sync).
-pub(crate) fn archived_tasks(store: &Store) -> Vec<Task> {
+/// Both archive tiers are kept in `state.rest` by momentum-sync.
+fn archived_entities(store: &Store) -> impl Iterator<Item = &serde_json::Map<String, serde_json::Value>> {
     ["archiveYoung", "archiveOld"]
-        .iter()
-        .filter_map(|k| store.state.rest.get(*k)?.get("task")?.get("entities")?.as_object())
-        .flat_map(|e| {
-            e.values()
-                .filter_map(|v| serde_json::from_value::<Task>(v.clone()).ok())
+        .into_iter()
+        .filter_map(|tier| store.state.rest.get(tier)?.get("task")?.get("entities")?.as_object())
+}
+
+pub(crate) fn archived_tasks(store: &Store) -> Vec<Task> {
+    archived_entities(store)
+        .flat_map(|entities| {
+            entities
+                .values()
+                .filter_map(|value| serde_json::from_value::<Task>(value.clone()).ok())
         })
         .collect()
+}
+
+pub(crate) fn archived_task_ids(store: &Store) -> impl Iterator<Item = &String> {
+    archived_entities(store).flat_map(|entities| entities.keys())
 }
 
 /// Check archive membership from the entity map without deserializing every task.
 /// Repeat spawning only needs the identifier and runs during application startup.
 pub(crate) fn archived_has_task(store: &Store, id: &str) -> bool {
-    ["archiveYoung", "archiveOld"].iter().any(|tier| {
-        store
-            .state
-            .rest
-            .get(*tier)
-            .and_then(|archive| archive.get("task"))
-            .and_then(|tasks| tasks.get("entities"))
-            .and_then(|entities| entities.as_object())
-            .is_some_and(|entities| entities.contains_key(id))
-    })
+    archived_entities(store).any(|entities| entities.contains_key(id))
 }
 
 pub(crate) fn build_index(store: &Store) -> SearchIndex {

@@ -197,6 +197,27 @@ class MomentumRepository internal constructor(
         outcome
     }
     suspend fun restoreRecoveryCopy(): Outcome = read { restoreBackupRecovery() }
+
+    internal suspend fun disableSyncForLocalReset() = read {
+        store.edit { it[stringPreferencesKey("provider")] = SyncProvider.Off.name }
+    }
+
+    internal suspend fun resetDeviceData(eraseTasks: Boolean, resetSettings: Boolean) = read {
+        check(appSettings(store.data.first()).provider == SyncProvider.Off)
+        if (resetSettings) {
+            beforeNativeSettingsWrite()
+            lastNativePreferences = store.edit { it.clear() }
+            applyDevicePreferences(corePreferences(lastNativePreferences))
+            portableRevision = null
+        }
+        resetLocalData(eraseTasks, resetSettings)
+        if (resetSettings) {
+            portableRevision = settingsSyncStatus().revision
+            portableError = null
+            needsNativeBootstrap = false
+        }
+    }
+
     suspend fun updateSettings(settings: AppSettings) = updateSettings { settings }
     suspend fun updateSettings(change: (AppSettings) -> AppSettings) = read {
         refreshPortableLocked(this)

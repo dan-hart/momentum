@@ -164,7 +164,7 @@ import Observation
     }
 
     public func load() async {
-        guard allowed, !loaded, !loading else { return }
+        guard allowed, !loaded, !loading, !isSuspended else { return }
         loading = true
         defer { loading = false }
         do {
@@ -189,7 +189,7 @@ import Observation
     }
 
     @discardableResult public func save() async -> Bool {
-        guard allowed, loaded, !saving, !folderCopyInProgress else { return false }
+        guard allowed, loaded, !saving, !folderCopyInProgress, !isSuspended else { return false }
         guard var candidate = try? draft.validated() else {
             record(.configuration)
             return false
@@ -226,7 +226,7 @@ import Observation
     /// Changing the selection disables admission immediately and drains the old
     /// exchange before the selected provider can start. Connections remain saved.
     public func select(_ next: SyncMethod) async {
-        guard !folderCopyInProgress else { return }
+        guard !folderCopyInProgress, !isSuspended else { return }
         guard allowed else { return }
         transitions += 1
         if next != .libresync {
@@ -516,6 +516,37 @@ import Observation
         } onCancel: {
             exchange.cancel()
         }
+    }
+
+    /// Commit the Off selection before awaiting either provider. Off still applies
+    /// if the subsequent local operation fails or the process is terminated.
+    public func beginLocalReset() async throws {
+        guard !isSuspended, !folderCopyInProgress, !saving, !loading, transitions == 0 else {
+            throw CoreError.Busy
+        }
+        isSuspended = true
+        provider = .off
+        defaults.set(SyncMethod.off.rawValue, forKey: PrefKey.syncMethod)
+        let test = connectionTestTask
+        let push = pushTask
+        cancelConnectionTest()
+        cancel()
+        nearby?.setSelected(false)
+        await nearby?.suspend()
+        await active?.value
+        await test?.value
+        await push?.value
+        await stopPush?()
+    }
+
+    public func forgetSavedConnection() async throws {
+        guard isSuspended, provider == .off else { throw CoreError.Busy }
+        if allowed { try await persistence.remove() }
+        saved = nil
+        draft = NextcloudConnection()
+        lastAttemptAt = nil
+        folderCopy = .idle
+        record(nil)
     }
 
     public func suspendForRestore() async {

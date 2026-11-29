@@ -44,7 +44,7 @@
 <string name="settings_sounds_description">Choose, preview and adjust completion sounds</string>
 <string name="settings_notifications_description">Reminders, permissions and morning summary</string>
 <string name="settings_sync_description">Providers, connections, devices and sync status</string>
-<string name="settings_data_description">Import, export, backups and automation</string>
+<string name="settings_data_description">Import, export, backups, local reset and automation</string>
 <string name="settings_integrations_description">Keyboard commands, task counts and system search</string>
 <string name="settings_about_description">Project, version, source and legal notices</string>
 </resources>

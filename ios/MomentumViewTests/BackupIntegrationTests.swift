@@ -1,9 +1,55 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import MomentumKit
 import MomentumMobile
 import SwiftUI
 import XCTest
 
 @MainActor final class BackupIntegrationTests: XCTestCase {
+    func testEraseTasksPreservesNativeSettingsAndExternalBackup() async throws {
+        try await withModel { model in
+            let worker = try XCTUnwrap(model.worker)
+            model.defaults.set(false, forKey: PrefKey.showDayPeriodTasksInToday)
+            _ = await model.perform(.add("Recoverable task", .today))
+            let backup = BackupFile(name: "Archive.json", data: try await model.exportBackup())
+            try await model.restoreBackup(backup)
+            let recoveryBefore = await model.hasBackupRecovery()
+            XCTAssertTrue(recoveryBefore)
+            model.defaults.set(SyncMethod.nextcloud.rawValue, forKey: PrefKey.syncMethod)
+
+            try await model.resetLocalData(.tasks)
+
+            let snapshot = await worker.snapshot(view: .today)
+            let recoveryAfter = await model.hasBackupRecovery()
+            XCTAssertTrue(snapshot.tasks.isEmpty)
+            XCTAssertFalse(recoveryAfter)
+            XCTAssertFalse(Preferences(model.defaults).showDayPeriodTasksInToday)
+            XCTAssertEqual(Preferences(model.defaults).syncMethod, .off)
+            try await model.restoreBackup(backup)
+            let restored = await worker.snapshot(view: .today)
+            XCTAssertEqual(restored.tasks.map(\.title), ["Recoverable task"])
+        }
+    }
+
+    func testRestoreDefaultsKeepsTasksAndResetsPortableAndNativePreferences() async throws {
+        try await withModel { model in
+            let worker = try XCTUnwrap(model.worker)
+            _ = await model.perform(.add("Keep this task", .today))
+            model.defaults.set(false, forKey: PrefKey.showDayPeriodTasksInToday)
+            model.defaults.set("compact", forKey: PrefKey.rowDensity)
+            try await model.stageAppSettings()
+            model.defaults.set(SyncMethod.libresync.rawValue, forKey: PrefKey.syncMethod)
+
+            try await model.resetLocalData(.settings)
+
+            let snapshot = await worker.snapshot(view: .today)
+            XCTAssertEqual(snapshot.tasks.map(\.title), ["Keep this task"])
+            XCTAssertTrue(Preferences(model.defaults).showDayPeriodTasksInToday)
+            XCTAssertEqual(model.defaults.string(forKey: PrefKey.rowDensity), "regular")
+            XCTAssertEqual(Preferences(model.defaults).syncMethod, .off)
+            XCTAssertFalse(model.isRestoringBackup)
+        }
+    }
+
     func testRestoreRefreshesTasksAndPreservesSettingsNavigation() async throws {
         try await withModel { model in
             let worker = try XCTUnwrap(model.worker)

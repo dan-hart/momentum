@@ -83,6 +83,7 @@ struct MomentumApp: App {
         // so nothing can present a second copy of it.
         Window(Text(verbatim: "Momentum"), id: "main") {
             ContentView()
+                .disabled(state.isResettingLocalData)
                 .environment(state)
                 .momentumTypography()
                 .frame(minWidth: 680, minHeight: 440)
@@ -96,6 +97,7 @@ struct MomentumApp: App {
 
         Window(String(localized: "Add Task"), id: "quick-add") {
             QuickAddWindow()
+                .disabled(state.isResettingLocalData)
                 .environment(state)
                 .momentumTypography()
         }

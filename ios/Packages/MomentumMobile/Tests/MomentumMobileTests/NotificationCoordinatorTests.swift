@@ -167,6 +167,24 @@ private func coordinator(_ core: FakeSchedulingCore, _ center: FakeSchedulingCen
 }
 
 @Suite struct NotificationCoordinatorTests {
+    @Test func localResetClearsOwnedRequestsWithoutDependingOnPermissionOrTheCoreLedger() async {
+        let events = NotificationEvents()
+        let core = FakeSchedulingCore(plan: plan([]), events: events)
+        let center = FakeSchedulingCenter(events: events)
+        let unrelated = NotificationCenterRecord(identifier: "unrelated", metadata: [:])
+        await center.setPermission(.denied)
+        await center.setRecords(pending: [record(request("pending")), unrelated],
+                                delivered: [record(request("delivered")), unrelated])
+        let coordinator = coordinator(core, center)
+        await coordinator.suspendForLocalReset()
+        _ = await coordinator.refresh()
+        #expect(await coordinator.eraseOwnedRequests())
+        #expect(await center.pending == [unrelated])
+        #expect(await center.delivered == [unrelated])
+        #expect(await core.reconciledPending.isEmpty)
+        await coordinator.resumeAfterLocalReset()
+    }
+
     @Test func desiredMinusAcceptedUsesSequentialSnapshotsAndAddBeforeAck() async {
         let events = NotificationEvents()
         let old = request("old"), new = request("new")

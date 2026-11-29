@@ -20,6 +20,7 @@ import UserNotifications
 }
 
 struct SettingsView: SwiftUI.View {
+    @Environment(AppState.self) private var state
     @State private var navigation = SettingsNavigation.shared
     var body: some SwiftUI.View {
         NavigationSplitView {
@@ -45,6 +46,7 @@ struct SettingsView: SwiftUI.View {
         } detail: {
             ScrollViewReader { proxy in
                 category
+                    .disabled(state.isResettingLocalData && navigation.category != "data")
                     .environment(\.settingsDestination, navigation.destination)
                     .onChange(of: navigation.destination, initial: true) { _, id in
                         guard let id else { return }
@@ -590,10 +592,53 @@ private extension SyncSettings {
     }
 }
 
+private extension LocalDataReset {
+    var title: String {
+        switch self {
+        case .deleteTasks: String(localized: "Delete All Task Data")
+        case .restoreSettings: String(localized: "Restore Default Settings")
+        case .eraseAll: String(localized: "Erase All Data & Settings")
+        }
+    }
+
+    var settingsID: String {
+        switch self {
+        case .deleteTasks: "data.delete-tasks"
+        case .restoreSettings: "data.reset-settings"
+        case .eraseAll: "data.erase-all"
+        }
+    }
+
+    var confirmationDetail: String {
+        switch self {
+        case .deleteTasks:
+            String(localized: "Permanently delete all tasks, archives, unsynced changes, and the in-app recovery copy. Other app settings and saved connections are kept.")
+        case .restoreSettings:
+            String(localized: "Restore app settings to their defaults and remove saved sync credentials and device links from this Mac. Tasks are kept.")
+        case .eraseAll:
+            String(localized: "Permanently delete all tasks, archives, unsynced changes, and the in-app recovery copy. Restore default settings and remove saved sync credentials and device links from this Mac.")
+        }
+    }
+
+    @MainActor func confirm() -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = confirmationDetail + "\n\n"
+            + String(localized: "This affects only this Mac. Sync turns off before any changes and stays off until you turn it back on. Exported backups, cloud data, and data on other devices stay intact.")
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+        cancel.keyEquivalent = "\r"
+        alert.addButton(withTitle: title).hasDestructiveAction = eraseTasks
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+}
+
 private struct BackupSettings: SwiftUI.View {
     @Environment(AppState.self) private var state
     @State private var includeSettings = false
     @State private var restoreSettings = false
+    @State private var resetStatus: String?
+    @State private var resetError: String?
 
     var body: some SwiftUI.View {
         Form {
@@ -620,6 +665,7 @@ private struct BackupSettings: SwiftUI.View {
             } footer: {
                 Text(String(localized: "Importing replaces your tasks. A recovery copy keeps the previous tasks and unsynced changes on this Mac."))
             }
+            .disabled(state.isResettingLocalData)
             Section(String(localized: "App settings only")) {
                 Button(String(localized: "Import app settings…")) {
                     let panel = NSOpenPanel()
@@ -637,6 +683,46 @@ private struct BackupSettings: SwiftUI.View {
                         Button(String(localized: "Retry")) { state.retryAppSettings() }
                     }
                 }
+            }
+            .disabled(state.isResettingLocalData)
+            Section {
+                ForEach(LocalDataReset.allCases, id: \.self) { action in
+                    Button(action.title, role: action.eraseTasks ? .destructive : nil) {
+                        guard action.confirm() else { return }
+                        resetStatus = nil
+                        resetError = nil
+                        Task {
+                            do {
+                                try await state.resetLocalData(action)
+                                if action.resetSettings {
+                                    (NSApp.delegate as? AppDelegate)?.updateLoginItem()
+                                    #if !MOMENTUM_TESTFLIGHT
+                                    DesktopUpdateController.shared.automatic = false
+                                    #endif
+                                }
+                                resetStatus = String(localized: "Reset complete. Sync is off on this Mac.")
+                            } catch {
+                                let detail = Strings.error(error)
+                                resetError = String(localized: "Reset could not finish. \(detail)")
+                            }
+                        }
+                    }
+                    .settingsTarget(action.settingsID)
+                    .disabled(!state.canResetLocalData)
+                }
+                if state.isResettingLocalData {
+                    ProgressView(String(localized: "Resetting this Mac…"))
+                }
+                if let resetStatus {
+                    Text(resetStatus)
+                }
+                if let resetError {
+                    Text(resetError).foregroundStyle(.red).textSelection(.enabled)
+                }
+            } header: {
+                Text(String(localized: "Reset This Device"))
+            } footer: {
+                Text(String(localized: "These actions affect only this Mac. Momentum turns off sync before making changes and leaves it off."))
             }
             Section(String(localized: "Data")) {
                 LabeledContent(String(localized: "Folder"), value: state.dataDir.path).settingsTarget("data.summary")

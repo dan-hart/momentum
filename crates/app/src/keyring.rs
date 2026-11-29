@@ -33,3 +33,19 @@ pub fn get(purpose: &'static str) -> Option<String> {
 pub fn set(purpose: &'static str, secret: &str) -> Result<(), oo7::Error> {
     set_named(purpose, secret)
 }
+
+pub fn clear_sync_secrets() -> Result<(), oo7::Error> {
+    async_io::block_on(async {
+        let keyring = oo7::Keyring::new().await?;
+        for purpose in [
+            "nextcloud",
+            "encryption",
+            "p2p-app-key",
+            "p2p-device-key-der",
+            "p2p-device-cert-der",
+        ] {
+            keyring.delete(&attrs(purpose)).await?;
+        }
+        Ok(())
+    })
+}

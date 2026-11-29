@@ -159,7 +159,11 @@ public struct Preferences {
             }
             defaults.set(true, forKey: marker)
         }
-        defaults.register(defaults: [
+        defaults.register(defaults: registeredValues)
+    }
+
+    private static var registeredValues: [String: Any] {
+        [
             PrefKey.nextcloudFolder: "momentum",
             PrefKey.autoSync: true,
             PrefKey.backgroundSync: true,
@@ -193,7 +197,19 @@ public struct Preferences {
             PrefKey.appFontName: "",
             PrefKey.contentFontSize: 13.0,
             PrefKey.interfaceFontSize: 13.0,
-        ])
+        ]
+    }
+
+    /// Clear Momentum's app settings while retaining the explicit Off selection
+    /// and the migration markers that prevent old settings from returning.
+    public static func restoreDefaults(_ defaults: UserDefaults) {
+        for key in Array(registeredValues.keys) + [
+            PrefKey.nextcloudServer, PrefKey.nextcloudUser, PrefKey.nextcloudOptimizedConnections,
+            PrefKey.projectsCollapsed, PrefKey.tagsCollapsed,
+        ] {
+            defaults.removeObject(forKey: key)
+        }
+        defaults.set(SyncMethod.off.rawValue, forKey: PrefKey.syncMethod)
     }
 
     public let defaults: UserDefaults
@@ -357,6 +373,10 @@ public struct Preferences {
 
     /// Writes the non-secret Nextcloud settings where the `mo` command line reads them.
     public func writeCliConfig(to dir: URL) {
+        try? writeCliConfigChecked(to: dir)
+    }
+
+    func writeCliConfigChecked(to dir: URL) throws {
         let cfg: [String: Any] = [
             "method": syncMethod.rawValue,
             "server": defaults.string(forKey: PrefKey.nextcloudServer) ?? "",
@@ -365,10 +385,9 @@ public struct Preferences {
             "compress": defaults.bool(forKey: PrefKey.compress),
             "optimized": nextcloudOptimized,
         ]
-        if let data = try? JSONSerialization.data(withJSONObject: cfg, options: [.prettyPrinted, .sortedKeys]) {
-            let file = dir.appendingPathComponent("cli-config.json")
-            if (try? Data(contentsOf: file)) != data { try? data.write(to: file, options: .atomic) }
-        }
+        let data = try JSONSerialization.data(withJSONObject: cfg, options: [.prettyPrinted, .sortedKeys])
+        let file = dir.appendingPathComponent("cli-config.json")
+        if (try? Data(contentsOf: file)) != data { try data.write(to: file, options: .atomic) }
     }
 }
 

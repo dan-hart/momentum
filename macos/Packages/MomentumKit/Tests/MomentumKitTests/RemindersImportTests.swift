@@ -51,6 +51,37 @@ private actor ReconcileGate {
         UserDefaults(suiteName: "reminders-fixture-\(UUID())")!
     }
 
+    @Test func taskEraseDrainsAnOutstandingFetchAndClearsImportHistory() async {
+        let source = FixtureSource(), defaults = preferences(), sink = ImportSink()
+        let state = RemindersImport(source: source, defaults: defaults)
+        state.connectImporter { try await sink.importItem($0) }
+        await state.connect()
+        state.selectList("fixture-list")
+        await state.importNow()
+        #expect(await sink.count() == 1)
+
+        source.items = [ReminderImportItem(sourceID: "late-source", title: "Late Reminder")]
+        source.suspendFetch = true
+        let pending = Task { await state.importNow() }
+        while source.suspended == nil { await Task.yield() }
+        let releaseFetch = Task { @MainActor in
+            #expect(state.busy)
+            source.suspended?.resume(returning: source.items)
+            source.suspended = nil
+        }
+        await state.suspendForLocalReset()
+        #expect(!state.busy)
+        await releaseFetch.value
+        await pending.value
+        state.finishLocalReset(eraseTasks: true, resetSettings: false)
+        #expect(await sink.count() == 1)
+        #expect(state.selectedListID == "fixture-list")
+        source.suspendFetch = false
+        source.items = [ReminderImportItem(sourceID: "fixture-source", title: "Synthetic Reminder")]
+        await state.importNow()
+        #expect(await sink.count() == 2)
+    }
+
     @Test func disabledByDefaultAndNoPermissionPromptOnLaunch() async {
         let source = FixtureSource()
         let state = RemindersImport(source: source, defaults: preferences())

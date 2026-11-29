@@ -5,8 +5,27 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 internal enum class BackupDestination { Verified, ReadbackUnavailable, Mismatch }
+
+private const val backupScratchId = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+private val backupScratchName = Regex("""(?:import|export)-$backupScratchId\.json|\.momentum-backup-$backupScratchId\.tmp""")
+
+/** Only erase Momentum's transfer files, including interrupted Rust export staging. */
+internal fun eraseBackupScratchFiles(directory: File) {
+    val root = directory.toPath()
+    if (Files.notExists(root)) return
+    Files.newDirectoryStream(root).use { entries ->
+        for (file in entries) {
+            if (backupScratchName.matches(file.fileName.toString()) && !Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS)) {
+                Files.deleteIfExists(file)
+            }
+        }
+    }
+}
+
 
 internal fun verifyBackupDestination(source: File, openDestination: () -> InputStream?): BackupDestination {
     val expected = source.inputStream().use { it.sha256() }

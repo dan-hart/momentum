@@ -46,6 +46,14 @@ struct FeedbackToast: Identifiable, Equatable {
     var isPersistent: Bool { kind == .error }
 }
 
+enum LocalDataReset: String, CaseIterable, Identifiable {
+    case tasks, settings, all
+
+    var id: Self { self }
+    var erasesTasks: Bool { self != .settings }
+    var resetsSettings: Bool { self != .tasks }
+}
+
 @MainActor @Observable final class MobileAppModel {
     static let shared = MobileAppModel()
     private let engineSession = EngineSession()
@@ -53,6 +61,7 @@ struct FeedbackToast: Identifiable, Equatable {
     private(set) var startupFailure: String?
     private(set) var isOpeningStore = false
     private(set) var isRestoringBackup = false
+    private var isResettingLocalData = false
     private(set) var worker: EngineWorker?
     private(set) var revision = 0
     private(set) var feedbackToast: FeedbackToast?
@@ -316,9 +325,10 @@ struct FeedbackToast: Identifiable, Equatable {
     /// Turns what the share extension left behind into Inbox tasks. Each item is created at
     /// most once; an item whose save fails stays in the inbox for the next foreground.
     @discardableResult func importSharedTasks() async -> Int {
-        guard let worker, let directory = sharedInboxDirectory else { return 0 }
+        guard !isResettingLocalData, let worker, let directory = sharedInboxDirectory else { return 0 }
         var created = 0
         for item in SharedTaskInbox.pending(in: directory) {
+            guard !isResettingLocalData else { break }
             do {
                 if try await worker.importSharedTask(item) == .created { created += 1 }
                 SharedTaskInbox.remove(item, in: directory)
@@ -459,6 +469,99 @@ struct FeedbackToast: Identifiable, Equatable {
         try await runBackupRestore { worker in try await worker.restoreBackupRecovery() }
     }
 
+    func resetLocalData(_ action: LocalDataReset) async throws {
+        guard let worker else { throw AutomationError.unavailable }
+        guard canRestoreBackup else { throw CoreError.Busy }
+        try Task.checkCancellation()
+        isRestoringBackup = true
+        isResettingLocalData = true
+        appSettingsRefreshGeneration += 1
+        defer {
+            isRestoringBackup = false
+            isResettingLocalData = false
+        }
+        try await sync.beginLocalReset()
+        defer { sync.resumeAfterRestore() }
+        if allowsBackgroundNotificationRefresh { await SyncBackgroundRefresh.updateSchedule(enabled: false) }
+
+        await reminders.suspendForLocalReset()
+        var didCommit = false
+        defer {
+            reminders.finishLocalReset(eraseTasks: didCommit && action.erasesTasks,
+                                       resetSettings: didCommit && action.resetsSettings)
+        }
+        if action.erasesTasks {
+            await notifications.suspendForLocalReset()
+            let indexing = spotlightRefresh
+            indexing?.cancel()
+            await indexing?.value
+        }
+        do {
+            try await worker.resetLocalData(eraseTasks: action.erasesTasks, resetSettings: action.resetsSettings)
+        } catch {
+            if action.erasesTasks {
+                await notifications.resumeAfterLocalReset()
+                await notifications.refresh()
+            }
+            throw error
+        }
+        didCommit = true
+
+        var cleanupError: Error?
+        if action.resetsSettings {
+            pendingNativeSettingsIntent = nil
+            nativeSettingsStageError = nil
+            appSettingsError = nil
+            Preferences.restoreDefaults(defaults)
+            for key in [AccentChoice.preferenceKey, MobileAppearance.contentScaleKey,
+                        MobileAppearance.interfaceScaleKey, MobileAppearance.hapticsKey] {
+                defaults.removeObject(forKey: key)
+            }
+            do { try await sync.forgetSavedConnection() }
+            catch { cleanupError = error }
+            if sync.allowed {
+                do { try Keychain().deleteNearbySyncCredentials() }
+                catch { if cleanupError == nil { cleanupError = error } }
+            }
+            do {
+                lastNativeSettings = try PortableAppSettings.encode(defaults)
+                let current = await worker.appSettingsSyncStatus()
+                appSettingsRevision = current.revision
+                appSettingsSync = current
+                let preferences = Preferences(defaults).core
+                await worker.setDayPeriodTasksInToday(visible: preferences.showDayPeriodTasksInToday)
+                try await worker.setDeviceSummaryPreferences(preferences)
+            } catch {
+                if cleanupError == nil { cleanupError = error }
+            }
+        }
+        if action.erasesTasks {
+            systemSearchRequest = nil
+            pendingNotificationRoute = nil
+            notificationTask = nil
+            dismissFeedback()
+            if let directory = sharedInboxDirectory {
+                do { try FileManager.default.removeItem(at: directory) }
+                catch CocoaError.fileNoSuchFile {}
+                catch { if cleanupError == nil { cleanupError = error } }
+            }
+            if !(await notifications.eraseOwnedRequests()), cleanupError == nil {
+                cleanupError = CoreError.Io(message: String(localized: "Some Momentum notifications couldn’t be removed."))
+            }
+            await notifications.resumeAfterLocalReset()
+            do { try await spotlight?.eraseTaskIndex() }
+            catch {
+                if cleanupError == nil {
+                    cleanupError = CoreError.Io(message: String(localized: "The Momentum Spotlight index couldn’t be cleared."))
+                }
+            }
+        }
+        revision += 1
+        await notifications.refresh()
+        await sync.refreshStatus()
+        if let cleanupError { throw cleanupError }
+    }
+
     private func runBackupRestore(
         restoreSettings: Bool = false,
         operation: (EngineWorker) async throws -> Outcome
@@ -543,7 +646,7 @@ struct FeedbackToast: Identifiable, Equatable {
     }
 
     private func scheduleSpotlight(immediate: Bool = false) {
-        guard !lowPowerMode, let spotlight, let worker else { return }
+        guard !isResettingLocalData, !lowPowerMode, let spotlight, let worker else { return }
         spotlightRefresh?.cancel()
         let delay = spotlightDebounce
         spotlightRefresh = Task {
@@ -559,6 +662,7 @@ struct FeedbackToast: Identifiable, Equatable {
     }
 
     func preferencesChanged() async {
+        guard !isResettingLocalData else { return }
         do { try await stageAppSettings(explicit: false) }
         catch { appSettingsError = Strings.error(error) }
         await worker?.setDayPeriodTasksInToday(visible: Preferences(defaults).showDayPeriodTasksInToday)
@@ -610,7 +714,7 @@ struct FeedbackToast: Identifiable, Equatable {
     }
 
     func refreshAppSettings(force: Bool = false) async {
-        guard let worker else { return }
+        guard !isResettingLocalData, let worker else { return }
         appSettingsRefreshGeneration += 1
         let generation = appSettingsRefreshGeneration
         let status = await worker.appSettingsSyncStatus()

@@ -34,6 +34,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+private enum class LocalReset(val title: Int, val detail: Int, val eraseTasks: Boolean, val resetSettings: Boolean) {
+    Tasks(R.string.local_reset_tasks, R.string.local_reset_tasks_detail, true, false),
+    Settings(R.string.local_reset_settings, R.string.local_reset_settings_detail, false, true),
+    Everything(R.string.local_reset_all, R.string.local_reset_all_detail, true, true),
+}
+
 @Composable fun SettingsScreen(state: UiState, vm: MomentumViewModel) {
     val snapshot = state.snapshot ?: return
     val settings = snapshot.settings
@@ -52,8 +58,10 @@ import java.time.format.FormatStyle
     var includeSettings by rememberSaveable { mutableStateOf(false) }
     var restoreSettings by rememberSaveable { mutableStateOf(false) }
     var confirmRecovery by rememberSaveable { mutableStateOf(false) }
+    var localReset by rememberSaveable { mutableStateOf<LocalReset?>(null) }
     val draftBlocksRestore = state.editor != null || state.editorLoading || state.draftRecoveryPending
     val canRestore = !draftBlocksRestore && !state.busy
+    val canReset = canRestore && !state.importPreparing && !state.importReady && !state.exportingBackup && !searchStatus.migratingFolder
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { uri -> vm.export(uri, includeSettings) } }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { uri -> vm.prepareImport(uri) } }
     val settingsExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { uri -> vm.export(uri, settingsOnly = true) } }
@@ -160,8 +168,8 @@ import java.time.format.FormatStyle
             TextButton(vm::cancelImport, enabled = !state.restoring) { Text(stringResource(R.string.cancel)) }
         }
         TransferCheck(R.string.include_app_settings, includeSettings, !state.busy) { includeSettings = it }
-        SettingAnchor(R.string.export_backup) { OutlinedButton({ export.launch("momentum-backup.json") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.export_backup)) } }
-        SettingAnchor(R.string.import_backup) { OutlinedButton({ restore.launch(arrayOf("application/json", "text/plain")) }, Modifier.fillMaxWidth(), enabled = state.editor == null) { Text(stringResource(R.string.import_backup)) } }
+        SettingAnchor(R.string.export_backup) { OutlinedButton({ export.launch("momentum-backup.json") }, Modifier.fillMaxWidth(), enabled = !state.busy && !state.exportingBackup) { Text(stringResource(R.string.export_backup)) } }
+        SettingAnchor(R.string.import_backup) { OutlinedButton({ restore.launch(arrayOf("application/json", "text/plain")) }, Modifier.fillMaxWidth(), enabled = state.editor == null && !state.restoring) { Text(stringResource(R.string.import_backup)) } }
         if(snapshot.hasBackupRecovery) OutlinedButton(
             onClick = { confirmRecovery = true },
             modifier = Modifier.fillMaxWidth(),
@@ -169,8 +177,22 @@ import java.time.format.FormatStyle
         ) { Text(stringResource(R.string.restore_recovery)) }
         if(state.restoring && !state.importReady) LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(stringResource(R.string.app_settings_scope), style = MaterialTheme.typography.bodyMedium)
-        SettingAnchor(R.string.export_app_settings) { OutlinedButton({ settingsExport.launch("momentum-settings.json") }, Modifier.fillMaxWidth(), enabled = !state.busy) { Text(stringResource(R.string.export_app_settings)) } }
+        SettingAnchor(R.string.export_app_settings) { OutlinedButton({ settingsExport.launch("momentum-settings.json") }, Modifier.fillMaxWidth(), enabled = !state.busy && !state.exportingBackup) { Text(stringResource(R.string.export_app_settings)) } }
         SettingAnchor(R.string.import_app_settings) { OutlinedButton({ settingsImport.launch(arrayOf("application/json", "text/plain")) }, Modifier.fillMaxWidth(), enabled = !state.busy && !state.importPreparing) { Text(stringResource(R.string.import_app_settings)) } }
+        SettingHeading(R.string.local_reset_heading)
+        Text(stringResource(R.string.local_reset_overview), style = MaterialTheme.typography.bodyMedium)
+        if (draftBlocksRestore) Text(stringResource(R.string.local_reset_draft_blocked), style = MaterialTheme.typography.bodyMedium)
+        LocalReset.entries.forEach { action ->
+            SettingAnchor(action.title) {
+                OutlinedButton(
+                    onClick = { localReset = action },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = canReset,
+                    colors = if (action.eraseTasks) ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        else ButtonDefaults.outlinedButtonColors(),
+                ) { Text(stringResource(action.title)) }
+            }
+        }
         }
         if(page == "about") { AboutMomentum() }
         Spacer(Modifier.height(32.dp))
@@ -192,6 +214,25 @@ import java.time.format.FormatStyle
         }, enabled = canRestore) { Text(stringResource(R.string.restore_recovery)) } },
         dismissButton = { TextButton({ confirmRecovery = false }) { Text(stringResource(R.string.cancel)) } },
     )
+    if (page == "data") localReset?.let { action ->
+        AlertDialog(
+            onDismissRequest = { localReset = null },
+            title = { Text(stringResource(action.title)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(action.detail))
+                Text(stringResource(R.string.local_reset_scope))
+            } },
+            confirmButton = {
+                TextButton(
+                    onClick = { localReset = null; vm.resetOnThisDevice(action.eraseTasks, action.resetSettings) },
+                    enabled = canReset,
+                    colors = if (action.eraseTasks) ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        else ButtonDefaults.textButtonColors(),
+                ) { Text(stringResource(if (action.eraseTasks) R.string.local_reset_confirm else R.string.local_reset_settings_confirm)) }
+            },
+            dismissButton = { TextButton({ localReset = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     if(state.importReady) AlertDialog(onDismissRequest = vm::cancelImport, title = { Text(stringResource(R.string.restore_title)) },
         text = { Column { Text(stringResource(if(draftBlocksRestore) R.string.draft_restore_hint else R.string.restore_hint)); TransferCheck(R.string.restore_app_settings, restoreSettings, !state.restoring) { restoreSettings = it }; if(state.restoring) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp)) } },
         confirmButton = { TextButton({ vm.restore(restoreSettings) }, enabled = canRestore) { Text(stringResource(R.string.restore)) } },

@@ -671,6 +671,35 @@ struct ValidatedBaseline {
     body: String,
 }
 const BASELINE_FILE: &str = ".nextcloud-validated-baseline.json";
+/// Remove cached Nextcloud task data and scratch files left by interrupted writes.
+pub fn clear_validated_baseline(store_dir: &std::path::Path) -> std::io::Result<()> {
+    use std::fs;
+    use std::io::ErrorKind;
+
+    for entry in fs::read_dir(store_dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let is_scratch = name
+            .strip_prefix(BASELINE_FILE)
+            .and_then(|suffix| suffix.strip_prefix('.'))
+            .and_then(|suffix| suffix.strip_suffix(".tmp"))
+            .and_then(|suffix| suffix.split_once('.'))
+            .is_some_and(|(pid, sequence)| {
+                [pid, sequence]
+                    .into_iter()
+                    .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+            });
+        if name == BASELINE_FILE || is_scratch {
+            match fs::remove_file(entry.path()) {
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                result => result?,
+            }
+        }
+    }
+    Ok(())
+}
+
 const MAX_BASELINE_BYTES: u64 = 64 << 20;
 #[derive(Serialize, Deserialize)]
 struct PersistedBaseline {

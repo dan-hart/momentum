@@ -31,13 +31,18 @@ struct BackupSettings: View {
     @State private var restoreSettings = false
     @State private var settingsOnly = false
     @State private var exportingSettings = false
+    @State private var resetAction: LocalDataReset?
+    @State private var confirmingReset = false
+    @State private var resetError: String?
+    @State private var resetCompleted: LocalDataReset?
     @AccessibilityFocusState private var statusFocused: Bool
 
     private var currentState: BackupState { settingsOnly ? settingsState : state }
     private var document: BackupDocument? { currentState.preparedExport.map(BackupDocument.init(data:)) }
     private var available: Bool {
         state.canStart && settingsState.canStart && model.worker != nil
-            && !importing && !exporting && !exportingSettings && !model.sync.folderCopyInProgress
+            && !importing && !exporting && !exportingSettings && !model.isRestoringBackup
+            && !model.sync.folderCopyInProgress
     }
 
     var body: some View {
@@ -123,6 +128,8 @@ struct BackupSettings: View {
                 Text("Task display, grouping, sorting, archive and sound preferences. Credentials, connections, permissions and device controls stay local.").mobileFont(.footnote)
                     .foregroundStyle(AccentTheme.secondaryText)
             }
+
+            localResetSection
 
             if let activity = currentState.activity {
                 Section {
@@ -217,6 +224,14 @@ struct BackupSettings: View {
         } message: {
             Text("“\(state.selection?.name ?? "")” will replace all tasks on this device. Your current tasks and unsynced changes will be kept in the recovery copy.")
         }
+        .alert("Confirm Device Reset", isPresented: $confirmingReset, presenting: resetAction) { action in
+            Button(action.title, role: .destructive) {
+                Task { await applyReset(action) }
+            }
+            Button("Cancel", role: .cancel) { resetAction = nil }
+        } message: { action in
+            Text(action.warning)
+        }
         .alert("Restore Recovery Copy?", isPresented: $confirmingRecovery) {
             Button("Restore Recovery Copy", role: .destructive) {
                 Task { await state.recover { try await model.restoreBackupRecovery() } }
@@ -224,6 +239,100 @@ struct BackupSettings: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Replace your tasks with the previous tasks and unsynced changes. The recovery copy will then hold your current tasks. App settings stay as they are.")
+        }
+    }
+}
+
+private extension BackupSettings {
+    var localResetSection: some View {
+        Section {
+            ForEach(LocalDataReset.allCases) { action in
+                Button(role: .destructive) {
+                    resetAction = action
+                    confirmingReset = true
+                } label: {
+                    Text(action.title).frame(minHeight: 44)
+                }
+                .settingsTarget(action.destination)
+                .accessibilityIdentifier(action.destination)
+                .disabled(!available || !model.canRestoreBackup)
+            }
+            if model.isRestoringBackup && resetAction != nil {
+                ProgressView("Resetting This Device…")
+            }
+            if let resetError {
+                Label("Device Reset Couldn’t Be Completed", systemImage: "exclamationmark.circle")
+                Text(resetError)
+                    .textSelection(.enabled)
+                    .accessibilityFocused($statusFocused)
+            }
+            if let resetCompleted {
+                Label(resetCompleted.completion, systemImage: "checkmark.circle.fill")
+                    .accessibilityFocused($statusFocused)
+            }
+        } header: {
+            Text("Reset This Device")
+        } footer: {
+            Text("These actions affect only this device. Sync is turned off first and stays off.")
+                .mobileFont(.footnote)
+                .foregroundStyle(AccentTheme.secondaryText)
+        }
+    }
+
+    func applyReset(_ action: LocalDataReset) async {
+        resetError = nil
+        resetCompleted = nil
+        state = BackupState()
+        settingsState = BackupState()
+        do {
+            try await model.resetLocalData(action)
+            resetCompleted = action
+            if action.resetsSettings {
+                includeSettings = false
+                restoreSettings = false
+            }
+        } catch {
+            resetError = Strings.error(error)
+        }
+        hasRecovery = await model.hasBackupRecovery()
+        resetAction = nil
+        statusFocused = true
+    }
+}
+
+private extension LocalDataReset {
+    var title: LocalizedStringKey {
+        switch self {
+        case .tasks: "Delete All Task Data"
+        case .settings: "Restore Default Settings"
+        case .all: "Erase All Data & Settings"
+        }
+    }
+
+    var destination: String {
+        switch self {
+        case .tasks: "data.delete-tasks"
+        case .settings: "data.reset-settings"
+        case .all: "data.erase-all"
+        }
+    }
+
+    var warning: LocalizedStringKey {
+        switch self {
+        case .tasks:
+            "Sync will be turned off first and stay off. All tasks, archives, unsynced changes, and the recovery copy on this device will be permanently deleted. Other devices, cloud data, and exported backups are unaffected."
+        case .settings:
+            "Sync will be turned off first and stay off. App settings and saved sync connections will be reset on this device. Your tasks, other devices, cloud data, and exported backups are unaffected."
+        case .all:
+            "Sync will be turned off first and stay off. All task data, the recovery copy, app settings, and saved sync connections on this device will be erased. Other devices, cloud data, and exported backups are unaffected."
+        }
+    }
+
+    var completion: LocalizedStringKey {
+        switch self {
+        case .tasks: "Task Data Deleted"
+        case .settings: "Default Settings Restored"
+        case .all: "All Data & Settings Erased"
         }
     }
 }

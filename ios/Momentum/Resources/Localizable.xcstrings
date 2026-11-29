@@ -1,6 +1,166 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "The Momentum Spotlight index couldn’t be cleared.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Momentum-Spotlight-Index konnte nicht geleert werden."
+          }
+        }
+      }
+    },
+    "Some Momentum notifications couldn’t be removed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Momentum-Mitteilungen konnten nicht entfernt werden."
+          }
+        }
+      }
+    },
+    "Reset This Device": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät zurücksetzen"
+          }
+        }
+      }
+    },
+    "These actions affect only this device. Sync is turned off first and stays off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Aktionen betreffen nur dieses Gerät. Die Synchronisierung wird zuerst ausgeschaltet und bleibt aus."
+          }
+        }
+      }
+    },
+    "Delete All Task Data": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Aufgabendaten löschen"
+          }
+        }
+      }
+    },
+    "Restore Default Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standardeinstellungen wiederherstellen"
+          }
+        }
+      }
+    },
+    "Erase All Data & Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Daten und Einstellungen löschen"
+          }
+        }
+      }
+    },
+    "Confirm Device Reset": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurücksetzen bestätigen"
+          }
+        }
+      }
+    },
+    "Sync will be turned off first and stay off. All tasks, archives, unsynced changes, and the recovery copy on this device will be permanently deleted. Other devices, cloud data, and exported backups are unaffected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Synchronisierung wird zuerst ausgeschaltet und bleibt aus. Alle Aufgaben, Archive, nicht synchronisierten Änderungen und die Wiederherstellungskopie auf diesem Gerät werden dauerhaft gelöscht. Andere Geräte, Cloud-Daten und exportierte Sicherungen bleiben erhalten."
+          }
+        }
+      }
+    },
+    "Sync will be turned off first and stay off. App settings and saved sync connections will be reset on this device. Your tasks, other devices, cloud data, and exported backups are unaffected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Synchronisierung wird zuerst ausgeschaltet und bleibt aus. App-Einstellungen und gespeicherte Synchronisierungsverbindungen werden auf diesem Gerät zurückgesetzt. Aufgaben, andere Geräte, Cloud-Daten und exportierte Sicherungen bleiben erhalten."
+          }
+        }
+      }
+    },
+    "Sync will be turned off first and stay off. All task data, the recovery copy, app settings, and saved sync connections on this device will be erased. Other devices, cloud data, and exported backups are unaffected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Synchronisierung wird zuerst ausgeschaltet und bleibt aus. Alle Aufgabendaten, die Wiederherstellungskopie, App-Einstellungen und gespeicherten Synchronisierungsverbindungen auf diesem Gerät werden gelöscht. Andere Geräte, Cloud-Daten und exportierte Sicherungen bleiben erhalten."
+          }
+        }
+      }
+    },
+    "Resetting This Device…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerät wird zurückgesetzt …"
+          }
+        }
+      }
+    },
+    "Device Reset Couldn’t Be Completed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurücksetzen des Geräts fehlgeschlagen"
+          }
+        }
+      }
+    },
+    "Task Data Deleted": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgabendaten gelöscht"
+          }
+        }
+      }
+    },
+    "Default Settings Restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standardeinstellungen wiederhergestellt"
+          }
+        }
+      }
+    },
+    "All Data & Settings Erased": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Daten und Einstellungen gelöscht"
+          }
+        }
+      }
+    },
     "Task saved": {
       "localizations": {
         "de": {

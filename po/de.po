@@ -4962,3 +4962,87 @@ msgstr ""
 
 msgid "This task is archived or no longer available."
 msgstr "Diese Aufgabe ist archiviert oder nicht mehr verfügbar."
+
+#: data/resources/ui/prefs.blp:350
+msgid "Reset This Device"
+msgstr "Dieses Gerät zurücksetzen"
+
+#: data/resources/ui/prefs.blp:351 crates/app/src/window.rs:4551
+msgid ""
+"Sync will be turned off first and stay off. This affects only this device. "
+"Synced copies and exported files stay as they are."
+msgstr "Die Synchronisierung wird zuerst ausgeschaltet und bleibt aus. Dies betrifft nur dieses Gerät. Synchronisierte Kopien und exportierte Dateien bleiben erhalten."
+
+#: data/resources/ui/prefs.blp:354 crates/app/src/window.rs:48
+#: crates/app/src/settings_ui.rs:142
+msgid "Delete All Task Data"
+msgstr "Alle Aufgabendaten löschen"
+
+#: data/resources/ui/prefs.blp:361 crates/app/src/window.rs:49
+#: crates/app/src/settings_ui.rs:145
+msgid "Restore Default Settings"
+msgstr "Standardeinstellungen wiederherstellen"
+
+#: data/resources/ui/prefs.blp:367 crates/app/src/window.rs:50
+#: crates/app/src/settings_ui.rs:150
+msgid "Erase All Data and Settings"
+msgstr "Alle Daten und Einstellungen löschen"
+
+#: crates/app/src/window.rs:56
+msgid ""
+"Permanently delete tasks, archives, unsynced changes, and the private "
+"recovery copy. App settings and saved connections are kept."
+msgstr "Aufgaben, Archive, nicht synchronisierte Änderungen und die private Wiederherstellungskopie werden dauerhaft gelöscht. App-Einstellungen und gespeicherte Verbindungen bleiben erhalten."
+
+#: crates/app/src/window.rs:57
+msgid ""
+"Restore app settings to their defaults and remove saved sync credentials and "
+"pairings. Tasks are kept."
+msgstr "Die App-Einstellungen werden zurückgesetzt und gespeicherte Anmeldedaten und Kopplungen entfernt. Aufgaben bleiben erhalten."
+
+#: crates/app/src/window.rs:58
+msgid ""
+"Permanently delete tasks, archives, unsynced changes, and the private "
+"recovery copy. Restore app settings to their defaults and remove saved sync "
+"credentials and pairings."
+msgstr "Aufgaben, Archive, nicht synchronisierte Änderungen und die private Wiederherstellungskopie werden dauerhaft gelöscht. Die App-Einstellungen werden zurückgesetzt und gespeicherte Anmeldedaten und Kopplungen entfernt."
+
+#: crates/app/src/window.rs:4606
+msgid "Could not turn sync off."
+msgstr "Die Synchronisierung konnte nicht ausgeschaltet werden."
+
+#: crates/app/src/window.rs:4619
+msgid "Could not stop sync."
+msgstr "Die Synchronisierung konnte nicht beendet werden."
+
+#: crates/app/src/window.rs:4633 crates/app/src/window.rs:4634
+msgid "Could not clear saved sync credentials."
+msgstr "Die gespeicherten Anmeldedaten für die Synchronisierung konnten nicht gelöscht werden."
+
+#: crates/app/src/window.rs:4639
+msgid "The local data store could not be updated."
+msgstr "Der lokale Datenspeicher konnte nicht aktualisiert werden."
+
+#: crates/app/src/settings_ui.rs:142
+msgid "erase local tasks"
+msgstr "lokale Aufgaben löschen"
+
+#: crates/app/src/settings_ui.rs:146
+msgid "reset local preferences"
+msgstr "lokale Einstellungen zurücksetzen"
+
+#: crates/app/src/settings_ui.rs:151
+msgid "factory reset this device"
+msgstr "dieses Gerät vollständig zurücksetzen"
+
+#: crates/app/src/window.rs:4570
+msgid "Updating this device…"
+msgstr "Änderungen werden auf diesem Gerät angewendet …"
+
+#: crates/app/src/window.rs:4584
+msgid "Changes applied on this device. Sync is off."
+msgstr "Die Änderungen wurden auf diesem Gerät angewendet. Die Synchronisierung ist ausgeschaltet."
+
+#: crates/app/src/window.rs:4587
+msgid "Could not finish updating this device."
+msgstr "Die Änderungen auf diesem Gerät konnten nicht abgeschlossen werden."

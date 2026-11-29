@@ -290,6 +290,15 @@ impl MomentumApplication {
             gio::ActionEntry::builder("export")
                 .activate(win(|w| w.export_backup()))
                 .build(),
+            gio::ActionEntry::builder("delete-task-data")
+                .activate(win(|w| w.confirm_local_reset(crate::window::LocalReset::Tasks)))
+                .build(),
+            gio::ActionEntry::builder("reset-app-settings")
+                .activate(win(|w| w.confirm_local_reset(crate::window::LocalReset::Settings)))
+                .build(),
+            gio::ActionEntry::builder("erase-local-data")
+                .activate(win(|w| w.confirm_local_reset(crate::window::LocalReset::EraseAll)))
+                .build(),
             gio::ActionEntry::builder("add-task")
                 .activate(win(|w| w.focus_add()))
                 .build(),
@@ -339,6 +348,13 @@ impl MomentumApplication {
                 .build(),
         ];
         self.add_action_entries(simple);
+        if std::env::var_os("MOMENTUM_DEMO").is_some() {
+            for name in ["delete-task-data", "reset-app-settings", "erase-local-data"] {
+                if let Some(action) = self.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+                    action.set_enabled(false);
+                }
+            }
+        }
         self.add_action_entries([action_quit, action_about]);
     }
 

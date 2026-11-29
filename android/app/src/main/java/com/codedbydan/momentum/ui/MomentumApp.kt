@@ -179,12 +179,13 @@ private data class OrganizationEdit(val project: Boolean, val id: String?, val t
                             var details by remember(it) { mutableStateOf(false) }
                             val captureError = it == stringResource(R.string.capture_queue_full) ||
                                 it == stringResource(R.string.capture_unlock_required)
+                            val localResetError = it == stringResource(R.string.local_reset_failed)
                             Surface(color = MaterialTheme.colorScheme.errorContainer) {
                                 Column(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Assertive }) {
                                     Text(stringResource(R.string.error_title), style = MaterialTheme.typography.titleMedium)
-                                    if(details || captureError) Text(it)
+                                    if(details || captureError || localResetError) Text(it)
                                     Row {
-                                        if(!captureError) {
+                                        if(!captureError && !localResetError) {
                                             TextButton({ if(state.editor?.isTextImport == true) vm.importEditorText() else if(state.editor != null) vm.saveEditor() else vm.refresh() }) { Text(stringResource(R.string.retry)) }
                                             TextButton({ details = !details }) { Text(stringResource(R.string.details)) }
                                         }

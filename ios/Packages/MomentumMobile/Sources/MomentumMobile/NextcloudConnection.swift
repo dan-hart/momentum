@@ -86,6 +86,7 @@ public struct NextcloudConnection: Codable, Equatable, Sendable {
 public protocol NextcloudConnectionPersistence: Sendable {
     func load() async throws -> NextcloudConnection?
     func save(_ connection: NextcloudConnection) async throws
+    func remove() async throws
 }
 
 /// One atomic Keychain item prevents mixing an edited server/user with old secrets.
@@ -94,6 +95,8 @@ public actor NextcloudConnectionStore: NextcloudConnectionPersistence {
     public static let account = "nextcloud-mobile-connection-v1"
     private let keychain: Keychain
     public init(keychain: Keychain = Keychain()) { self.keychain = keychain }
+
+    public func remove() throws { try keychain.deleteChecked(Self.account) }
 
     public func load() throws -> NextcloudConnection? {
         guard let data = try keychain.readData(Self.account) else { return nil }

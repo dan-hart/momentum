@@ -139,6 +139,17 @@ pub fn entries() -> Vec<SettingsEntry> {
             N_("Export app settings…"),
             N_("save preferences"),
         ),
+        ("data.delete-tasks", N_("Delete All Task Data"), N_("erase local tasks")),
+        (
+            "data.reset-settings",
+            N_("Restore Default Settings"),
+            N_("reset local preferences"),
+        ),
+        (
+            "data.erase-all",
+            N_("Erase All Data and Settings"),
+            N_("factory reset this device"),
+        ),
         ("integrations.shortcuts", N_("Modifier key"), N_("keyboard shortcuts")),
         (
             "integrations.startup",

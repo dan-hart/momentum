@@ -3982,3 +3982,92 @@ fn background_window_close_preserves_its_live_settings_actions() {
         reset_settings();
     });
 }
+
+#[test]
+fn local_erase_confirms_device_scope_and_persists_sync_off() {
+    on_gtk(|| {
+        // The harness registers a startup window. Like production, only one
+        // window should project its engine's settings into the shared backend.
+        for window in app().windows() {
+            window.destroy();
+        }
+        reset_settings();
+        let (win, directory) = empty_window();
+        let settings = &win.imp().settings;
+        settings.set_string("sync-method", "nextcloud").unwrap();
+        settings.set_string("task-sort", "title").unwrap();
+        win.add_task("Keep until confirmed");
+        win.present();
+
+        let prefs = crate::prefs::MomentumPrefs::default();
+        prefs.present(Some(&win));
+        prefs.set_visible_page_name("data");
+        pump();
+        let erase = descendants(prefs.upcast_ref())
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<adw::ButtonRow>().ok())
+            .find(|row| row.title() == "Erase All Data and Settings")
+            .expect("erase action in Data & Backups");
+        assert!(!erase.uses_markup());
+        prefs.close();
+        pump_ms(300);
+
+        win.confirm_local_reset(LocalReset::EraseAll);
+        pump();
+        let confirmation = win.visible_dialog().unwrap().downcast::<adw::AlertDialog>().unwrap();
+        let body = confirmation.body();
+        assert!(body.contains("this device"));
+        assert!(body.contains("Sync will be turned off first"));
+        confirmation.close();
+        pump_ms(300);
+        assert_eq!(settings.string("sync-method"), "nextcloud");
+        assert!(!row_ids(&win).is_empty());
+
+        win.confirm_local_reset(LocalReset::EraseAll);
+        pump();
+        let confirmation = win.visible_dialog().unwrap().downcast::<adw::AlertDialog>().unwrap();
+        descendants(confirmation.upcast_ref())
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+            .find(|button| button.label().as_deref() == Some("Erase All Data and Settings"))
+            .expect("destructive erase button")
+            .emit_clicked();
+        pump();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while win.imp().local_reset_active.get() && std::time::Instant::now() < deadline {
+            pump_ms(10);
+        }
+        assert!(!win.imp().local_reset_active.get(), "reset did not finish");
+        assert_eq!(settings.string("sync-method"), "off");
+        let cli: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(directory.join("cli-config.json")).unwrap()).unwrap();
+        assert_eq!(cli["method"], "off");
+        assert_eq!(settings.string("task-sort"), "manual");
+        assert!(row_ids(&win).is_empty());
+        assert_eq!(win.engine().pending_count(), 0);
+        win.destroy();
+        reset_settings();
+        std::fs::remove_dir_all(directory).unwrap();
+    });
+}
+
+#[test]
+fn queued_server_replace_can_be_cancelled_before_worker_admission() {
+    on_gtk(|| {
+        let (window, directory) = empty_window();
+        let settings = &window.imp().settings;
+        settings.set_string("sync-method", "nextcloud").unwrap();
+        window.replace_server_copy();
+        let cancellation = window
+            .imp()
+            .nextcloud_cancellation
+            .borrow()
+            .clone()
+            .expect("cancellation is published before searching the keyring");
+        assert!(cancellation.cancel());
+        pump_ms(300);
+        window.destroy();
+        reset_settings();
+        std::fs::remove_dir_all(directory).unwrap();
+    });
+}

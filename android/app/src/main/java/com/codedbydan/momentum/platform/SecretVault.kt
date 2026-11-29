@@ -69,6 +69,14 @@ internal class SecretVault(private val directory: File) {
         document.optJSONObject("secrets")?.remove(name)
         save(document)
     }
+    @Synchronized fun erase() {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (store.containsAlias(keyAlias)) store.deleteEntry(keyAlias)
+        check(!store.containsAlias(keyAlias))
+        for (path in listOf(file.baseFile.path, file.baseFile.path + ".new", file.baseFile.path + ".bak")) {
+            java.nio.file.Files.deleteIfExists(File(path).toPath())
+        }
+    }
     @Synchronized fun connection(): NextcloudSettings? {
         val document = load()
         val json = document.optJSONObject("nextcloud") ?: return null
@@ -78,6 +86,11 @@ internal class SecretVault(private val directory: File) {
         return NextcloudSettings(json.getString("server"), json.getString("user"), json.getString("password"),
             json.getString("folder"), json.getBoolean("compress"),
             if (json.isNull("encryption")) null else json.getString("encryption"), json.optBoolean("optimized", false) || remembered)
+    }
+    @Synchronized fun markConnectionOptimizedIfCurrent(expected: NextcloudSettings): NextcloudSettings? {
+        val current = connection()
+        if (current != expected) return current
+        return expected.copy(optimized = true).also { saveConnection(it) }
     }
     @Synchronized fun saveConnection(settings: NextcloudSettings) {
         val document = load() // Validate existing ciphertext BEFORE replacing it.

@@ -50,6 +50,8 @@ public enum RemindersFeedback: Equatable, Sendable { case result(Int), issue(Rem
     private var reconciler: (@Sendable (ReminderImportItem) async throws -> Bool)?
     private var foreground = false
     private var rerun = false
+    private var localResetSuspended = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var generation = 0
     private static let listKey = "momentum.reminders.list"
     private static let autoKey = "momentum.reminders.automatic"
@@ -73,6 +75,7 @@ public enum RemindersFeedback: Equatable, Sendable { case result(Int), issue(Rem
 
     /// The only path that may present the OS prompt. Called by the Connect button.
     public func connect() async {
+        guard !localResetSuspended else { return }
         guard !busy, let source else { issue = .unavailable; return }
         busy = true
         do {
@@ -80,11 +83,12 @@ public enum RemindersFeedback: Equatable, Sendable { case result(Int), issue(Rem
             connected = allowed
             issue = allowed ? nil : .permission
         } catch { issue = .permission }
-        busy = false
+        finishWork()
         await refresh(importNew: false)
     }
 
     public func selectList(_ id: String) {
+        guard !localResetSuspended else { return }
         generation += 1
         selectedListID = id
         defaults.set(id, forKey: Self.listKey)
@@ -94,6 +98,7 @@ public enum RemindersFeedback: Equatable, Sendable { case result(Int), issue(Rem
     }
 
     public func setAutomatic(_ enabled: Bool) {
+        guard !localResetSuspended else { return }
         generation += 1
         automatic = enabled
         defaults.set(enabled, forKey: Self.autoKey)
@@ -103,6 +108,45 @@ public enum RemindersFeedback: Equatable, Sendable { case result(Int), issue(Rem
     public func setForeground(_ active: Bool) {
         foreground = active
         if !active { generation += 1 }
+    }
+
+    /// Stop admission and wait for any worker call before replacing local data.
+    public func suspendForLocalReset() async {
+        localResetSuspended = true
+        generation += 1
+        rerun = false
+        if busy {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+    }
+
+    public func finishLocalReset(eraseTasks: Bool, resetSettings: Bool) {
+        if eraseTasks { defaults.removeObject(forKey: Self.historyKey) }
+        if resetSettings {
+            defaults.removeObject(forKey: Self.listKey)
+            defaults.removeObject(forKey: Self.autoKey)
+            selectedListID = ""
+            automatic = false
+            connected = false
+            lists = []
+        }
+        if eraseTasks || resetSettings {
+            lastImportCount = nil
+            issue = nil
+            feedback = nil
+        }
+        localResetSuspended = false
+    }
+
+    private func finishWork() {
+        busy = false
+        let waiters = idleWaiters
+        idleWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
+        if rerun {
+            rerun = false
+            Task { await self.refreshAutomatically() }
+        }
     }
 
     public func reactivate() async {
@@ -129,6 +173,7 @@ public enum RemindersFeedback: Equatable, Sendable { case result(Int), issue(Rem
     }
 
     private func refresh(importNew: Bool) async {
+        guard !localResetSuspended else { return }
         if busy { rerun = rerun || importNew; return }
         feedback = nil
         defer {
@@ -147,13 +192,7 @@ public enum RemindersFeedback: Equatable, Sendable { case result(Int), issue(Rem
         }
         connected = true
         busy = true
-        defer {
-            busy = false
-            if rerun {
-                rerun = false
-                Task { await self.refreshAutomatically() }
-            }
-        }
+        defer { finishWork() }
         lists = source.lists()
         guard !selectedListID.isEmpty else { issue = nil; return }
         guard lists.contains(where: { $0.id == selectedListID }) else { issue = .missingList; return }

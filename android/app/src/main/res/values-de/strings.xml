@@ -346,4 +346,21 @@
     <string name="waiting_changes_saved">Ausstehende Änderungen sind auf diesem Gerät gespeichert.</string>
     <string name="nearby_waiting_hint">Änderungen werden synchronisiert, sobald verknüpfte Geräte erreichbar sind.</string>
     <string name="task_saved">Aufgabe gespeichert</string>
+    <string name="local_reset_heading">Dieses Gerät zurücksetzen</string>
+    <string name="local_reset_overview">Momentum schaltet vor jeder dieser Aktionen die Synchronisierung aus. Die Änderungen gelten nur für dieses Gerät.</string>
+    <string name="local_reset_tasks">Alle Aufgabendaten löschen</string>
+    <string name="local_reset_settings">Standardeinstellungen wiederherstellen</string>
+    <string name="local_reset_all">Alle Daten &amp; Einstellungen löschen</string>
+    <string name="local_reset_tasks_detail">Aufgaben, Projekte, Archive, nicht synchronisierte Änderungen, Entwürfe und die interne Wiederherstellungskopie auf diesem Gerät dauerhaft löschen. App-Einstellungen und gespeicherte Verbindungen bleiben erhalten.</string>
+    <string name="local_reset_settings_detail">App-Einstellungen auf die Standardwerte zurücksetzen und gespeicherte Zugangsdaten für die Synchronisierung und Kopplungen auf diesem Gerät entfernen. Aufgaben und Archive bleiben erhalten.</string>
+    <string name="local_reset_all_detail">Aufgaben, Projekte, Archive, nicht synchronisierte Änderungen, Entwürfe und die interne Wiederherstellungskopie dauerhaft löschen. Standardeinstellungen wiederherstellen und gespeicherte Zugangsdaten für die Synchronisierung und Kopplungen auf diesem Gerät entfernen.</string>
+    <string name="local_reset_scope">Momentum schaltet zuerst die Synchronisierung aus. Sie bleibt danach ausgeschaltet. Die Änderungen gelten nur für dieses Gerät. Daten auf Nextcloud und anderen Geräten sowie exportierte Sicherungen bleiben erhalten.</string>
+    <string name="local_reset_confirm">Auf diesem Gerät löschen</string>
+    <string name="local_reset_settings_confirm">Auf diesem Gerät wiederherstellen</string>
+    <string name="local_reset_draft_blocked">Speichere oder schließe den offenen Entwurf, bevor du dieses Gerät zurücksetzt.</string>
+    <string name="local_reset_tasks_done">Aufgabendaten auf diesem Gerät gelöscht. Die Synchronisierung ist ausgeschaltet.</string>
+    <string name="local_reset_settings_done">Standardeinstellungen auf diesem Gerät wiederhergestellt. Die Synchronisierung ist ausgeschaltet.</string>
+    <string name="local_reset_all_done">Daten und Einstellungen auf diesem Gerät gelöscht. Die Synchronisierung ist ausgeschaltet.</string>
+    <string name="local_reset_failed">Momentum konnte das Zurücksetzen nicht abschließen. Prüfe die Synchronisierungseinstellung und wiederhole die Aktion unter „Daten &amp; Sicherungen“.</string>
+    <string name="local_reset_search_failed">Momentum konnte die Systemsuche vor dem Zurücksetzen nicht leeren.</string>
 </resources>

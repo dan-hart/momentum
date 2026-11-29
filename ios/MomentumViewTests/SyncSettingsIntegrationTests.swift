@@ -613,6 +613,7 @@ private actor PresentationSyncProbe: NextcloudConnectionPersistence {
     }
 
     func save(_ connection: NextcloudConnection) {}
+    func remove() {}
 
     func readStatus() -> SyncStatus {
         statusCount += 1
@@ -635,6 +636,7 @@ private actor RenderConnection: NextcloudConnectionPersistence {
         return value
     }
     func save(_ connection: NextcloudConnection) {}
+    func remove() {}
 }
 
 /// True when any pixel is clearly red: the fixture tints the badge red so the

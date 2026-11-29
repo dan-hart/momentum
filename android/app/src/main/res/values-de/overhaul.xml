@@ -44,7 +44,7 @@
 <string name="settings_sounds_description">Abschlussklänge auswählen, anhören und einstellen</string>
 <string name="settings_notifications_description">Erinnerungen, Berechtigungen und Morgenübersicht</string>
 <string name="settings_sync_description">Anbieter, Verbindungen, Geräte und Synchronisierungsstatus</string>
-<string name="settings_data_description">Import, Export, Sicherungen und Automatisierung</string>
+<string name="settings_data_description">Import, Export, Sicherungen, lokales Zurücksetzen und Automatisierung</string>
 <string name="settings_integrations_description">Tastaturbefehle, Aufgabenanzahl und Systemsuche</string>
 <string name="settings_about_description">Projekt, Version, Quellcode und Rechtliches</string>
 </resources>

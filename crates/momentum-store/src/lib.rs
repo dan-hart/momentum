@@ -181,6 +181,18 @@ impl Store {
             portable,
         )
     }
+    /// Erase the private recovery copy in the same transaction as task data.
+    pub fn save_without_backup_recovery(&self, portable: Option<&[u8]>) -> std::io::Result<()> {
+        durability::save_without_recovery(
+            &self.dir,
+            [
+                serde_json::to_vec(&self.state)?,
+                serde_json::to_vec(&self.pending)?,
+                serde_json::to_vec(&self.meta)?,
+            ],
+            portable,
+        )
+    }
     /// Durably replace only private settings under the same recovery/owner lock.
     pub fn save_portable(&self, portable: &[u8]) -> std::io::Result<()> {
         durability::save_portable_only(&self.dir, portable, &self.meta)

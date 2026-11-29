@@ -346,4 +346,21 @@
     <string name="waiting_changes_saved">Waiting changes are saved on this device.</string>
     <string name="nearby_waiting_hint">Changes sync when linked devices are reachable.</string>
     <string name="task_saved">Task saved</string>
+    <string name="local_reset_heading">Reset This Device</string>
+    <string name="local_reset_overview">Momentum turns off sync before any of these actions. Changes apply only to this device.</string>
+    <string name="local_reset_tasks">Delete All Task Data</string>
+    <string name="local_reset_settings">Restore Default Settings</string>
+    <string name="local_reset_all">Erase All Data &amp; Settings</string>
+    <string name="local_reset_tasks_detail">Permanently delete tasks, projects, archives, unsynced edits, drafts, and the private recovery copy on this device. Keep app preferences and saved connections.</string>
+    <string name="local_reset_settings_detail">Restore app preferences to their defaults and remove saved sync credentials and pairings on this device. Keep tasks and archives.</string>
+    <string name="local_reset_all_detail">Permanently delete tasks, projects, archives, unsynced edits, drafts, and the private recovery copy. Restore default settings and remove saved sync credentials and pairings on this device.</string>
+    <string name="local_reset_scope">Momentum turns off sync first and leaves it off. This affects only this device. Nextcloud, other devices, and exported backups stay intact.</string>
+    <string name="local_reset_confirm">Erase on This Device</string>
+    <string name="local_reset_settings_confirm">Restore on This Device</string>
+    <string name="local_reset_draft_blocked">Save or dismiss the open draft before resetting this device.</string>
+    <string name="local_reset_tasks_done">Task data deleted on this device. Sync is off.</string>
+    <string name="local_reset_settings_done">Default settings restored on this device. Sync is off.</string>
+    <string name="local_reset_all_done">Data and settings erased on this device. Sync is off.</string>
+    <string name="local_reset_failed">Momentum could not finish the reset. Check the sync setting, then retry the same action in Data &amp; Backups.</string>
+    <string name="local_reset_search_failed">Momentum could not clear system search before the reset.</string>
 </resources>
