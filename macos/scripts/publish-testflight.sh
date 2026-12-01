@@ -16,6 +16,8 @@ trap 'rm -rf "$work"' EXIT
 export ASC_PRIVATE_KEY_PATH="$work/AuthKey_${ASC_KEY_ID}.p8"
 printf '%s' "$ASC_PRIVATE_KEY_B64" | /usr/bin/base64 -D > "$ASC_PRIVATE_KEY_PATH"
 unset ASC_PRIVATE_KEY_B64
+# mktemp keeps the working directory private. Packaged files need public read access.
+umask 022
 
 # Use the project's checked-in metadata for retry safety and preserve it on upload.
 version=$(sed -n 's/^    MARKETING_VERSION: "\([^"]*\)"$/\1/p' macos/project.yml)
@@ -24,9 +26,27 @@ build=$(sed -n 's/^    CURRENT_PROJECT_VERSION: "\([^"]*\)"$/\1/p' macos/project
 selector=(--app "$ASC_APP_ID" --platform MAC_OS --version "$version" --build-number "$build")
 builds=$(asc builds list "${selector[@]}" --processing-state all --limit 2)
 uploads=$(asc builds uploads list --app "$ASC_APP_ID" --platform MAC_OS \
-  --cf-bundle-short-version "$version" --cf-bundle-version "$build" --limit 2)
-if jq -e '.data | length == 0' <<< "$builds" >/dev/null &&
-   jq -e '.data | length == 0' <<< "$uploads" >/dev/null; then
+  --cf-bundle-short-version "$version" --cf-bundle-version "$build" --paginate)
+# Xcode may create an empty reservation during local export. Neither that
+# reservation nor a failed delivery prevents rebuilding the same build number.
+resumable_upload=false
+jq -e '.data | type == "array"' <<< "$uploads" >/dev/null
+if jq -e 'any(.data[]; .attributes.state.state != "FAILED" and .attributes.state.state != "AWAITING_UPLOAD")' \
+    <<< "$uploads" >/dev/null; then
+  resumable_upload=true
+else
+  pending=$(jq -r '.data[] | select(.attributes.state.state == "AWAITING_UPLOAD") | .id' <<< "$uploads")
+  while IFS= read -r upload_id; do
+    [[ -n "$upload_id" ]] || continue
+    files=$(asc builds uploads files list --upload "$upload_id")
+    jq -e '.data | type == "array"' <<< "$files" >/dev/null
+    if jq -e '.data | length > 0' <<< "$files" >/dev/null; then
+      resumable_upload=true
+      break
+    fi
+  done <<< "$pending"
+fi
+if jq -e '.data | length == 0' <<< "$builds" >/dev/null && [[ "$resumable_upload" == false ]]; then
   signing=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_PRIVATE_KEY_PATH"
     -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
   python3 macos/scripts/build-env.py xcodebuild archive \
@@ -48,7 +68,7 @@ import sys
 with open(sys.argv[1], "wb") as output:
     plistlib.dump({
         "method": "app-store-connect",
-        "destination": "upload",
+        "destination": "export",
         "signingStyle": "automatic",
         "teamID": sys.argv[2],
         "manageAppVersionAndBuildNumber": False,
@@ -58,6 +78,16 @@ PY
   python3 macos/scripts/build-env.py xcodebuild -exportArchive \
     -archivePath "$work/Momentum.xcarchive" -exportPath "$work/export" \
     -exportOptionsPlist "$work/ExportOptions.plist" "${signing[@]}"
+
+  packages=("$work/export/"*.pkg)
+  if [[ "${#packages[@]}" -ne 1 || ! -f "${packages[0]}" ]]; then
+    printf 'Expected one exported Mac TestFlight installer.\n' >&2
+    exit 1
+  fi
+  package=${packages[0]}
+  python3 macos/scripts/check-testflight-package.py "$package"
+  asc publish testflight --app "$ASC_APP_ID" --pkg "$package" --platform MAC_OS \
+    --version "$version" --build-number "$build" --upload-only --wait
 else
   printf 'Mac build %s (%s) already has an App Store Connect record. Checking its status.\n' "$version" "$build"
 fi

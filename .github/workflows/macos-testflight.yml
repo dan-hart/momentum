@@ -53,6 +53,7 @@ jobs:
       - name: Verify the generated projects and build the core
         run: |
           python3 macos/scripts/tests/test_testflight_project.py
+          python3 macos/scripts/tests/test_testflight_package.py
           macos/scripts/build-core.sh
           (cd macos && xcodegen generate --spec project-testflight.yml)
       - name: Archive and upload to internal TestFlight

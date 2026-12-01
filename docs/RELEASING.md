@@ -181,7 +181,11 @@ For a local fallback upload, archive the beta scheme with automatic signing,
 then use the App Store Connect internal-only export. Run
 `macos/scripts/check-testflight-archive.py` with the app path, version, and
 build number before exporting. It catches the duplicate Resources plist that
-Apple rejected during the first Mac upload. Verify the result in App Store
+Apple rejected during the first Mac upload. Build and export with umask 022
+inside a private work directory, then run
+`python3 macos/scripts/check-testflight-package.py path/to/Momentum.pkg`
+on the exported installer before uploading. This verifies regular-user read and
+directory traversal permissions in the signed app payload. Verify the result in App Store
 Connect using the macOS platform and exact build number. iOS can have the
 same version and build number.
 

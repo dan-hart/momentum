@@ -4,6 +4,18 @@
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-196 — Mac TestFlight installer contains owner-only files
+
+- App Store Connect rejected macOS 0.5.0 (502) with error 90255. The exported
+  installer packaged the provisioning profile and code signature resource as
+  mode 0600 because the signing key's restrictive umask also applied to Xcode.
+- Re-archiving and exporting with umask 022 produced a valid installer. The
+  corrected build 502 reached Internal Testers.
+- The workflow keeps the signing key private, exports the installer locally,
+  and checks the actual payload before uploading. The checker rejected the
+  original installer and accepted the corrected installer. Synthetic package
+  tests also exercise missing traversal permission and missing app payloads.
+
 ## B-195 — Mac TestFlight package included a second Info.plist
 
 - App Store Connect rejected Mac build 500 with a shared executable path

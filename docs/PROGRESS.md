@@ -1,5 +1,17 @@
 # Momentum progress and handoff
 
+## 2026-12-01 — Mac TestFlight installer permissions (F-083, B-196)
+
+- The macOS TestFlight workflow now archives and exports with umask 022
+  inside its private work directory, then validates permissions in the local
+  installer before uploading. Existing build processing can resume, and empty
+  Xcode reservations or failed deliveries allow a corrected package retry.
+- The local regression checks accepted a readable installer and rejected
+  owner-only files, a directory without traversal permission, and a package
+  without Momentum. The two actual macOS 502 installers reproduced the
+  expected rejection and acceptance. The updated workflow was checked locally
+  without shipping another build.
+
 ## 2026-12-01 — Accomplishments (F-085)
 
 - The approved 0.5.0 feature starts off on each device. Its native route uses
