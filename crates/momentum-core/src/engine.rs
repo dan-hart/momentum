@@ -12,6 +12,7 @@ use crate::notifications::{NotificationAction, NotificationContent, Notification
 use crate::sync_cancellation::{SyncCancellation, SyncOperation};
 use crate::text::*;
 use crate::types::*;
+use crate::{AccomplishmentPeriod, Accomplishments};
 use momentum_model::*;
 use momentum_oplog::Action;
 use momentum_store::Store;
@@ -871,6 +872,12 @@ impl Engine {
     }
 
     // ---- queries ---------------------------------------------------------
+
+    /// Read dated live and archived completions without creating a separate history.
+    /// Offsets address prior periods. The first weekday uses ISO numbering (Monday = 1).
+    pub fn accomplishments(&self, period: AccomplishmentPeriod, offset: i32, week_start: u8) -> Accomplishments {
+        crate::accomplishments::query(&self.lock().store, period, offset, week_start, now_ms())
+    }
 
     pub fn sidebar(&self) -> Sidebar {
         listing::sidebar(&self.lock().store)

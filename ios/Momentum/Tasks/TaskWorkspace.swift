@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import MomentumCore
+import MomentumKit
 import MomentumMobile
 import SwiftUI
 import UIKit
@@ -7,6 +8,7 @@ import UIKit
 struct TaskWorkspace: SwiftUI.View {
     @Environment(MobileAppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @AppStorage(PrefKey.accomplishmentsEnabled) private var accomplishments = false
     @Binding var state: TaskWorkspaceState
     var loadingPresentation = TaskLoadingPresentation.progress
     var snapshotLoader: TaskSnapshotLoader = {
@@ -50,6 +52,9 @@ struct TaskWorkspace: SwiftUI.View {
                     .navigationSplitViewStyle(.balanced)
                 }
             }
+            .onChange(of: accomplishments, initial: true) { _, enabled in
+                if !enabled { state.hideAccomplishments() }
+            }
             .onChange(of: layout, initial: true) { _, newLayout in
                 state.applyLayout(newLayout)
             }
@@ -57,28 +62,60 @@ struct TaskWorkspace: SwiftUI.View {
     }
 
     private func sidebar(layout: TaskWorkspacePresentation) -> some SwiftUI.View {
-        ListPicker(snapshot: snapshot, selection: selection(layout: layout))
+        ListPicker(snapshot: snapshot, selection: selection(layout: layout),
+                   accomplishmentsEnabled: accomplishments,
+                   isShowingAccomplishments: accomplishments && state.isShowingAccomplishments) {
+            state.showAccomplishments(layout: layout)
+        }
             .background(TaskWorkspaceColumnMarker(identifier: "task-workspace-sidebar"))
             .accessibilityIdentifier("task-workspace-sidebar")
     }
 
     private func detail(layout: TaskWorkspacePresentation) -> some SwiftUI.View {
         NavigationStack {
-            TaskScreen(
-                view: state.selection,
-                dismissesWhenViewDisappears: false,
-                loadingPresentation: state.selection == .today ? loadingPresentation : .progress,
-                onSnapshotChange: receive,
-                snapshotLoader: snapshotLoader,
-                onInitialSnapshotReady: onInitialTodayReady,
-                showsSidebarButton: layout == .detailOnly
-            )
+            if accomplishments && state.isShowingAccomplishments {
+                let worker = model.worker
+                AccomplishmentsView(revision: model.revision) { period, offset, weekStart in
+                    await worker?.accomplishments(period: period, offset: offset, weekStart: weekStart)
+                }
+                .navigationTitle(AccomplishmentsView.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarBackButtonHidden(layout == .detailOnly)
+                .momentumNavigationCanvas()
+                .toolbar {
+                    if layout == .detailOnly {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                state.revealSidebar()
+                            } label: {
+                                Label("Show lists", systemImage: "sidebar.leading")
+                            }
+                            .accessibilityIdentifier("task-workspace-show-sidebar")
+                        }
+                    }
+                }
+            } else {
+                TaskScreen(
+                    view: state.selection,
+                    dismissesWhenViewDisappears: false,
+                    loadingPresentation: state.selection == .today ? loadingPresentation : .progress,
+                    onSnapshotChange: receive,
+                    snapshotLoader: snapshotLoader,
+                    onInitialSnapshotReady: onInitialTodayReady,
+                    showsSidebarButton: layout == .detailOnly
+                )
+            }
         }
         // The navigation container owns the route. Keeping an old container while
         // replacing only its child can revive Today and cancel the first project load.
-        .id(state.selection)
+        .id(DetailIdentity(selection: state.selection, accomplishments: accomplishments && state.isShowingAccomplishments))
         .background(TaskWorkspaceColumnMarker(identifier: "task-workspace-detail"))
         .accessibilityIdentifier("task-workspace-detail")
+    }
+
+    private struct DetailIdentity: Hashable {
+        let selection: MomentumCore.View
+        let accomplishments: Bool
     }
 
     private func selection(layout: TaskWorkspacePresentation) -> Binding<MomentumCore.View> {
@@ -118,7 +155,7 @@ struct TaskWorkspace: SwiftUI.View {
                 if column == .sidebar {
                     state.revealSidebar()
                 } else {
-                    state.select(state.selection, layout: layout)
+                    state.showDetail(layout: layout)
                 }
             }
         )

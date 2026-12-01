@@ -41,7 +41,7 @@ pub fn settings_directory() -> Vec<SettingsDestination> {
     for (category, names, platforms) in [
         (
             "tasks",
-            "grouping sort sort-direction upcoming day-period-visibility archive dynamic-messages",
+            "grouping sort sort-direction upcoming day-period-visibility archive dynamic-messages accomplishments",
             all,
         ),
         ("appearance", "theme colors", all),

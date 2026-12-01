@@ -4,6 +4,7 @@ data/io.github.dan_hart.Momentum.metainfo.xml.in.in
 data/resources/ui/prefs.blp
 data/resources/ui/shortcuts.blp
 data/resources/ui/window.blp
+crates/app/src/accomplishments.rs
 crates/app/src/application.rs
 crates/app/src/background_status.rs
 crates/app/src/inbox_cleanup.rs

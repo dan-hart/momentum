@@ -158,6 +158,8 @@ mod imp {
         #[template_child]
         pub dynamic_messages_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
+        pub accomplishments_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
         pub grouping_row: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub sorting_row: TemplateChild<adw::ComboRow>,
@@ -407,6 +409,7 @@ mod imp {
             s.bind("auto-archive", &*self.auto_archive_row, "active").build();
             s.bind("show-day-period-tasks-in-today", &*self.day_period_today_row, "active")
                 .build();
+            s.bind("show-accomplishments", &*self.accomplishments_row, "active").build();
             s.bind("dynamic-empty-state-messages", &*self.dynamic_messages_row, "active")
                 .build();
             bind_choice(
@@ -554,6 +557,7 @@ mod imp {
                 ("tasks.day-period-visibility", self.day_period_today_row.upcast_ref()),
                 ("tasks.archive", self.auto_archive_row.upcast_ref()),
                 ("tasks.dynamic-messages", self.dynamic_messages_row.upcast_ref()),
+                ("tasks.accomplishments", self.accomplishments_row.upcast_ref()),
                 ("sounds.enabled", self.completion_sound_row.upcast_ref()),
                 ("sounds.selection", self.completion_sound_choice_row.upcast_ref()),
                 ("sounds.volume", self.sound_volume_row.upcast_ref()),

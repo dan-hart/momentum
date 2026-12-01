@@ -4840,3 +4840,104 @@ msgstr ""
 #: crates/app/src/window.rs:4587
 msgid "Could not finish updating this device."
 msgstr ""
+
+msgid "Accomplishments"
+msgstr ""
+
+msgid "All time"
+msgstr ""
+
+msgid "By project"
+msgstr ""
+
+msgid "By time"
+msgstr ""
+
+msgid "Chart view"
+msgstr ""
+
+msgid "Completed tasks"
+msgstr ""
+
+msgid "Completed tasks by project"
+msgstr ""
+
+msgid "Completed tasks by time"
+msgstr ""
+
+msgid "Could not load completed tasks."
+msgstr ""
+
+msgid "Day"
+msgstr ""
+
+msgid "Inbox"
+msgstr ""
+
+msgid "Loading completed tasks…"
+msgstr ""
+
+msgid "Marching band celebration"
+msgstr ""
+
+msgid "Month"
+msgstr ""
+
+msgid "Next period"
+msgstr ""
+
+msgid "No completed tasks recorded for this period."
+msgstr ""
+
+msgid "No completed tasks recorded here."
+msgstr ""
+
+msgid "Period"
+msgstr ""
+
+msgid "Previous period"
+msgstr ""
+
+msgid "Select a bar to revisit what you finished."
+msgstr ""
+
+msgid "Select a project to revisit what you finished."
+msgstr ""
+
+msgid "Show Accomplishments"
+msgstr ""
+
+msgid "Show completed tasks by day, week, month, year, or all time."
+msgstr ""
+
+msgid "This month"
+msgstr ""
+
+msgid "This week"
+msgstr ""
+
+msgid "This year"
+msgstr ""
+
+msgid "Untitled task"
+msgstr ""
+
+msgid "Week"
+msgstr ""
+
+msgid "Year"
+msgstr ""
+
+msgid "completed tasks charts history"
+msgstr ""
+
+msgid "{} – {}"
+msgstr ""
+
+msgid "{} task completed"
+msgid_plural "{} tasks completed"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Show more"
+msgstr ""

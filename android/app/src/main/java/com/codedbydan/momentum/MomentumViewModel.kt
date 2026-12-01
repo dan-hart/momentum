@@ -55,6 +55,8 @@ data class UiState(
     val queuedCaptures: Int = 0,
     val taskFocusRequest: Int = 0,
     val taskFocusId: String? = null,
+    val showingAccomplishments: Boolean = false,
+    val accomplishmentsRevision: Long = 0,
 )
 
 class MomentumViewModel(
@@ -183,6 +185,8 @@ class MomentumViewModel(
                     taskFocusPlan = null
                     mutable.update {
                         val updated = it.copy(snapshot = snapshot, view = snapshot.listing.view, loading = false, pullRefreshing = false,
+                            showingAccomplishments = it.showingAccomplishments && snapshot.settings.accomplishments,
+                            accomplishmentsRevision = it.accomplishmentsRevision + 1,
                             selected = it.selected.intersect(snapshot.listing.sections.flatMap { section ->
                                 section.rows.filterIsInstance<Row.Task>().map { row -> row.row.id }
                             }.toSet()))
@@ -207,15 +211,25 @@ class MomentumViewModel(
         saved["tab"] = tab.name
         if(tab == Tab.Today) { saved["today-view"] = viewKey(view); saved["today-context"] = saved.get<String>("context") }
         mutable.update { it.copy(tab = tab, view = view, selected = emptySet(), selecting = false,
-            snapshot = null, pullRefreshing = false, taskFocusId = null) }
+            snapshot = null, pullRefreshing = false, taskFocusId = null, showingAccomplishments = false) }
         refresh()
     }
     fun tab(tab: Tab) {
         if (tab == Tab.Settings) {
             saved["tab"] = tab.name
-            mutable.update { it.copy(tab = tab, selecting = false, selected = emptySet()) }
+            mutable.update { it.copy(tab = tab, selecting = false, selected = emptySet(), showingAccomplishments = false) }
         } else navigate(when(tab) { Tab.Today -> restoreView(saved["today-view"], saved["today-context"]); Tab.Upcoming -> View.Upcoming; else -> View.Search }, tab)
     }
+    fun openAccomplishments() {
+        mutable.update {
+            if(it.snapshot?.settings?.accomplishments == true && it.tab != Tab.Settings) {
+                it.copy(showingAccomplishments = true, selected = emptySet(), selecting = false, taskFocusId = null)
+            } else it
+        }
+    }
+
+    fun closeAccomplishments() = mutable.update { it.copy(showingAccomplishments = false) }
+
     fun settingsPage(page: String) { saved["settings-page"] = page; mutable.update { it.copy(settingsPage = page) } }
     fun searchSettings(query: String) { mutable.update { it.copy(settingsQuery = query) } }
     fun openSettingsDestination(id: String, query: String = "") {

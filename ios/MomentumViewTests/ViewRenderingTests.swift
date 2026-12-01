@@ -8,6 +8,61 @@ import UIKit
 import XCTest
 
 @MainActor final class ViewRenderingTests: XCTestCase {
+    func testAccomplishmentsRendersAPopulatedDayChart() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let engine = Engine.open(dir: directory.path)
+        _ = engine.addTask(text: "Celebrate this finished task", view: .today)
+        let id = try XCTUnwrap(engine.listing(view: .today, archiveLimit: 100).sections
+            .flatMap(\.rows).compactMap { row -> String? in
+                if case .task(let task) = row { return task.id }
+                return nil
+            }.first)
+        XCTAssertTrue(engine.setDone(id: id, done: true).changed)
+        let completed = engine.accomplishments(period: .day, offset: 0, weekStart: 1)
+        XCTAssertEqual(completed.tasks.map(\.id), [id])
+        let name = "momentum-accomplishments-view-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let mounted = try HostingFixture.mount(
+            AccomplishmentsView(revision: 0) { period, offset, weekStart in
+                engine.accomplishments(period: period, offset: offset, weekStart: weekStart)
+            }, defaults: defaults, defaultsName: name
+        )
+        defer { mounted.unmount() }
+        defer {
+            let screenshot = XCTAttachment(image: mounted.renderedImage())
+            screenshot.name = "Accomplishments day view"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+        // A real bar contributes a substantial orange column. Accent-colored
+        // text, chevrons and the shorter Celebrate button cannot satisfy this.
+        try await mounted.wait(until: "the chart displays a visible completion bar") {
+            guard let rendered = mounted.renderedImage().cgImage else { return false }
+            var pixels = [UInt8](repeating: 0, count: rendered.width * rendered.height * 4)
+            let captured = pixels.withUnsafeMutableBytes { buffer in
+                guard let context = CGContext(data: buffer.baseAddress,
+                    width: rendered.width, height: rendered.height, bitsPerComponent: 8,
+                    bytesPerRow: rendered.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+                else { return false }
+                context.draw(rendered, in: CGRect(x: 0, y: 0, width: rendered.width, height: rendered.height))
+                return true
+            }
+            guard captured else { return false }
+            var rows = 0
+            for y in 0..<rendered.height {
+                let ink = (rendered.width / 9..<(rendered.width * 9 / 10)).count { x in
+                    let offset = (y * rendered.width + x) * 4
+                    return pixels[offset] > 180 && pixels[offset + 1] < 170 && pixels[offset + 2] < 100
+                }
+                rows = ink >= rendered.width / 12 ? rows + 1 : 0
+                if rows >= rendered.height / 14 { return true }
+            }
+            return false
+        }
+    }
+
     func testStartupSkeletonMotionPolicyCapsAndPausesAnimation() {
         let animated = StartupSkeletonMotionPolicy(
             isComplete: false,

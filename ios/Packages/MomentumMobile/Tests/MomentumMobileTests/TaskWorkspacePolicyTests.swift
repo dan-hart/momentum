@@ -52,6 +52,21 @@ import Testing
         #expect(state.columnVisibility == .detailOnly)
     }
 
+    @Test func accomplishmentsPreservesTaskRouteAndReturnsToCompactDetail() {
+        var state = TaskWorkspaceState(selection: .archive)
+        state.revealSidebar()
+        state.showAccomplishments(layout: .detailOnly)
+        #expect(state.isShowingAccomplishments)
+        #expect(state.selection == .archive)
+        #expect(state.preferredCompactColumn == .detail)
+        state.select(.today, layout: .detailOnly)
+        #expect(!state.isShowingAccomplishments)
+        state.showAccomplishments(layout: .detailOnly)
+        state.hideAccomplishments()
+        #expect(!state.isShowingAccomplishments)
+        #expect(state.selection == .today)
+    }
+
     @Test func disappearingMorningFallsBackToToday() {
         assertFallbackToToday(selection: .morning, available: [.today, .tonight, .archive])
     }

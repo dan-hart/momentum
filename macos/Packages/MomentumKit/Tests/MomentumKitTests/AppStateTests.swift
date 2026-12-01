@@ -15,6 +15,18 @@ import Testing
 
 @MainActor
 @Suite struct ViewsAndSections {
+    @Test func accomplishmentsRouteRequiresOptInAndClosesWhenDisabled() {
+        let h = Harness()
+        h.state.showAccomplishments()
+        #expect(!h.state.isShowingAccomplishments)
+        h.defaults.set(true, forKey: PrefKey.accomplishmentsEnabled)
+        h.state.showAccomplishments()
+        #expect(h.state.isShowingAccomplishments)
+        h.defaults.set(false, forKey: PrefKey.accomplishmentsEnabled)
+        h.state.preferencesChanged()
+        #expect(!h.state.isShowingAccomplishments)
+    }
+
     @Test func unchangedRefreshLeavesTaskPresentationUnobserved() {
         let h = Harness()
         h.state.selection = [h.rows[0]]

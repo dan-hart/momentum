@@ -4,14 +4,38 @@ import MomentumCore
 import MomentumKit
 import SwiftUI
 
+private enum SidebarSelection: Hashable {
+    case tasks(MomentumCore.View)
+    case accomplishments
+}
+
 struct SidebarView: SwiftUI.View {
     @Environment(AppState.self) private var state
 
+    @AppStorage(PrefKey.accomplishmentsEnabled) private var accomplishments = false
+
+    private var selection: Binding<SidebarSelection?> {
+        Binding {
+            state.isShowingAccomplishments && accomplishments ? .accomplishments : .tasks(state.view)
+        } set: {
+            switch $0 {
+            case .accomplishments: state.showAccomplishments()
+            case .tasks(let view): state.go(to: view)
+            case nil: break
+            }
+        }
+    }
+
     var body: some SwiftUI.View {
-        List(selection: Binding(get: { Optional(state.view) }, set: { if let v = $0 { state.go(to: v) } })) {
+        List(selection: selection) {
             Section {
                 ForEach(state.sidebar.fixed, id: \.view) { entry in
                     SidebarRow(entry: entry)
+                }
+                if accomplishments {
+                    Label(AccomplishmentsView.title, systemImage: "chart.bar.xaxis")
+                        .tag(SidebarSelection.accomplishments)
+                        .accessibilityIdentifier("sidebar-accomplishments")
                 }
             }
             Section(isExpanded: Binding(
@@ -69,7 +93,7 @@ struct SidebarRow: SwiftUI.View {
             Image(systemName: symbol)
                 .foregroundStyle(iconColor)
         }
-        .tag(entry.view)
+        .tag(SidebarSelection.tasks(entry.view))
         .listRowBackground(Group {
             if isSelected || targeted {
                 RoundedRectangle(cornerRadius: 6)
@@ -102,7 +126,7 @@ struct SidebarRow: SwiftUI.View {
         case .tag: return "tag"
         }
     }
-    private var isSelected: Bool { state.view == entry.view }
+    private var isSelected: Bool { !state.isShowingAccomplishments && state.view == entry.view }
 
     private var iconColor: Color {
         if isSelected { return Color(nsColor: .alternateSelectedControlTextColor) }

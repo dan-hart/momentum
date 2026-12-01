@@ -157,6 +157,7 @@ struct SettingsSearchResults: View {
 
 private struct TaskListSettings: View {
     @Environment(MobileAppModel.self) private var model
+    @AppStorage(PrefKey.accomplishmentsEnabled) private var accomplishments = false
     @AppStorage(PrefKey.dynamicEmptyMessages) private var dynamicMessages = true
     @AppStorage(PrefKey.autoArchive) private var autoArchive = false
     @AppStorage(PrefKey.showDayPeriodTasksInToday) private var showDayPeriods = true
@@ -190,6 +191,16 @@ private struct TaskListSettings: View {
                     .foregroundStyle(AccentTheme.secondaryText)
             }
             Section {
+                Toggle(isOn: $accomplishments) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(AccomplishmentsView.title)
+                        Text(AccomplishmentsView.preferenceDescription)
+                            .mobileFont(.caption)
+                            .foregroundStyle(AccentTheme.secondaryText)
+                    }
+                }
+                .accessibilityIdentifier("settings-accomplishments")
+                .settingsTarget("tasks.accomplishments")
                 Toggle("Dynamic empty-state messages", isOn: $dynamicMessages).settingsTarget("tasks.dynamic-messages")
                 Toggle(isOn: $autoArchive) {
                     SettingsLabel("Archive completed tasks immediately", symbol: "archivebox.fill").settingsTarget("tasks.archive")

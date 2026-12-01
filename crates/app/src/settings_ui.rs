@@ -54,6 +54,11 @@ pub fn entries() -> Vec<SettingsEntry> {
             N_("done completed"),
         ),
         (
+            "tasks.accomplishments",
+            N_("Accomplishments"),
+            N_("completed tasks charts history"),
+        ),
+        (
             "tasks.dynamic-messages",
             N_("Dynamic empty-state messages"),
             N_("encouragement celebrate confetti"),

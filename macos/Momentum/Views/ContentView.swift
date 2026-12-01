@@ -9,6 +9,7 @@ struct ContentView: SwiftUI.View {
     @Environment(AppState.self) private var state
     @Environment(\.openWindow) private var openWindow
     @Environment(\.appTypography) private var typography
+    @AppStorage(PrefKey.accomplishmentsEnabled) private var accomplishments = false
     @AppStorage(PrefKey.sidebarVisible) private var sidebarVisible = true
 
     var body: some SwiftUI.View {
@@ -20,9 +21,20 @@ struct ContentView: SwiftUI.View {
                     ideal: min(360, 220 * sidebarScale),
                     max: min(420, 320 * sidebarScale))
         } detail: {
-            DetailView()
+            if accomplishments && state.isShowingAccomplishments {
+                let engine = state.engine
+                AccomplishmentsView(revision: state.accomplishmentsRevision) { period, offset, weekStart in
+                    await Task.detached(priority: .userInitiated) {
+                        engine.accomplishments(period: period, offset: offset, weekStart: weekStart)
+                    }.value
+                }
+                .overlay(alignment: .bottom) { ToastStack() }
+            } else {
+                DetailView()
+            }
         }
-        .navigationTitle(Strings.viewTitle(state.listing.title))
+        .navigationTitle(accomplishments && state.isShowingAccomplishments
+            ? AccomplishmentsView.title : Strings.viewTitle(state.listing.title))
         .navigationSubtitle(subtitle)
         .searchable(text: $state.searchText, isPresented: $state.isSearchPresented,
                     placement: .toolbar, prompt: String(localized: "Search"))
@@ -228,7 +240,7 @@ struct ToolbarItems: CustomizableToolbarContent {
             Button { state.archiveDone() } label: {
                 Label(String(localized: "Archive Completed Tasks"), systemImage: "archivebox")
             }
-            .disabled(!state.listing.canArchive)
+            .disabled(state.isShowingAccomplishments || !state.listing.canArchive)
             .help(String(localized: "Archive Completed Tasks"))
         }
         ToolbarItem(id: "view-options") {
@@ -246,6 +258,7 @@ struct ToolbarItems: CustomizableToolbarContent {
                 Label(String(localized: "View Options"), systemImage: "ellipsis.circle")
             }
             .help(String(localized: "View Options"))
+            .disabled(state.isShowingAccomplishments)
         }
     }
 }

@@ -83,6 +83,10 @@ public actor EngineWorker {
                      viewExists: engine.viewExists(view: view), parentTitles: parentTitles, tasks: rows)
     }
 
+    public func accomplishments(period: AccomplishmentPeriod, offset: Int32, weekStart: UInt8) -> Accomplishments {
+        engine.accomplishments(period: period, offset: offset, weekStart: weekStart)
+    }
+
     @discardableResult
     public func perform(_ command: TaskCommand) -> Outcome {
         switch command {

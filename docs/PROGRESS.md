@@ -1,5 +1,41 @@
 # Momentum progress and handoff
 
+## 2026-12-01 — Accomplishments (F-085)
+
+- The approved 0.5.0 feature starts off on each device. Its native route uses
+  Day, Week, Month, Year and All time, with charts by time and project and
+  read-only completion details. A tap on Celebrate starts an in-window visual
+  marching band. Reduced Motion uses a static treatment.
+- The shared query uses retained, dated completions from both archive tiers and
+  live tasks. It deduplicates by task ID, with live data taking precedence.
+  The preference stays on the device. The feature adds no history, network
+  traffic or changes to the task, archive or sync formats.
+- On December 1, the staged 0.5.0 change passed 492 Rust workspace tests with
+  five opt-in skips, including the CLI, native binding target, date grouping,
+  archive deduplication, reopen and undo. Both focused Accomplishments tests also
+  passed directly in the task/0.5.0 checkout.
+- Linux: native arm64 Ubuntu GTK/Adwaita Broadway interaction coverage passed
+  for default and disabled navigation, archived task drill-down, period changes,
+  and the static celebration. The full Linux workspace passed 641 tests with
+  seven opt-in skips. English extraction and German catalog checks passed.
+- Android: both debug APKs built with regenerated bindings. All 123 JVM tests,
+  45 tooling tests and 17 emulator regressions passed. The Accomplishments flow
+  passed separately with Android animation duration set to zero. The test used a
+  disposable arm64 API 37 emulator with 16 KiB pages. Lint reported zero errors
+  and 13 warnings outside Accomplishments files.
+- Apple: macOS arm64 Debug and iOS Debug simulator builds passed with regenerated
+  bindings. Two macOS feature package tests and the iOS navigation regression
+  passed. The iOS 26.5 hosted render test verified the populated Day bars on
+  the final chart revision. A background run on a disposable iPhone 17 Pro
+  simulator verified that the native Lists route opens on the first tap after
+  opting in, all five period controls update the chart, a bar tap filters the
+  task list, and Celebrate plays the marching-band animation. The project
+  chart and static band with Reduce Motion in dark appearance were checked
+  in the native app. A typed navigation destination fixed the
+  first-tap load cancellation observed during acceptance. Full Swift package
+  runs encountered Keychain and backup-fixture failures outside the feature.
+  Physical checks, macOS live interaction, and spoken accessibility remain open.
+
 ## 2026-11-29 — Device-only data and settings reset (F-084)
 
 - Local implementation on `task/0.5.0` based on `8ce2cd2` adds three confirmed

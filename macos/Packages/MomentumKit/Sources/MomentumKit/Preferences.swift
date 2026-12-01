@@ -32,6 +32,7 @@ public enum PrefKey {
     public static let autoArchive = "auto-archive"
     /// Play the bundled chime when a change completes tasks. Off by default on every platform.
     public static let completionSound = "completion-sound"
+    public static let accomplishmentsEnabled = "accomplishments-enabled"
     public static let dynamicEmptyMessages = "dynamic-empty-messages"
     public static let completionSoundVolume = "completion-sound-volume"
     public static let completionSoundChoice = "completion-sound-choice"
@@ -181,6 +182,7 @@ public struct Preferences {
             PrefKey.modifierKey: "command",
             PrefKey.autoArchive: false,
             PrefKey.dynamicEmptyMessages: true,
+            PrefKey.accomplishmentsEnabled: false,
             PrefKey.completionSoundVolume: 0.35,
             PrefKey.completionSound: false,
             PrefKey.completionSoundChoice: CompletionSoundChoice.defaultChoice.rawValue,
@@ -238,6 +240,7 @@ public struct Preferences {
     public var backgroundSync: Bool { defaults.bool(forKey: PrefKey.backgroundSync) }
     public var p2pEnabled: Bool { syncMethod == .libresync }
     public var colorful: Bool { defaults.bool(forKey: PrefKey.colorfulLabels) }
+    public var accomplishmentsEnabled: Bool { defaults.bool(forKey: PrefKey.accomplishmentsEnabled) }
     public var completionSound: Bool { defaults.bool(forKey: PrefKey.completionSound) }
     public var completionSoundChoice: CompletionSoundChoice {
         CompletionSoundChoice.resolve(defaults.string(forKey: PrefKey.completionSoundChoice))

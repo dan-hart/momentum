@@ -102,6 +102,7 @@ private enum class LocalReset(val title: Int, val detail: Int, val eraseTasks: B
             vm.preferences { it.copy(showDayPeriodTasksInToday = visible) }
         }
         SettingSwitch(R.string.dynamic_empty_messages, settings.dynamicEmptyMessages) { enabled -> vm.settings { it.copy(dynamicEmptyMessages = enabled) } }
+        AccomplishmentsSetting(settings.accomplishments) { enabled -> vm.settings { it.copy(accomplishments = enabled) } }
         SettingSwitch(R.string.auto_archive, preferences.autoArchive) { enabled -> vm.preferences { it.copy(autoArchive = enabled) } }
         }
         if(page == "sounds") { CompletionSoundSettings(settings, vm::settings, vm::previewCompletionSound, vm::stopCompletionSound) }

@@ -27,3 +27,29 @@ list.day-period-list, list.day-period-list > row {
 }
 list.day-period-list > row { margin-top: 3px; margin-bottom: 3px; }
 .settings-target { outline: 2px solid var(--accent-bg-color); outline-offset: -2px; }
+
+/* Native, accent-aware parts of the Accomplishments chart. */
+.accomplishments-chart {
+  padding: 10px;
+}
+.accomplishments-period {
+  min-width: 0;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+.accomplishments-bar {
+  min-height: 0;
+  min-width: 0;
+  padding: 0 2px;
+}
+.accomplishments-plot-slot {
+  border-bottom: 1px solid var(--border-color);
+}
+.accomplishments-bar-fill {
+  background-color: var(--accent-color);
+  border-radius: 5px 5px 0 0;
+}
+.accomplishments-bar:checked .accomplishments-bar-fill {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}

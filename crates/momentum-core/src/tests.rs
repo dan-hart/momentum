@@ -3793,3 +3793,103 @@ fn settings_updates_are_desktop_only() {
         !d.platforms.contains(&SettingsPlatform::Ios) && !d.platforms.contains(&SettingsPlatform::Android)
     }));
 }
+
+#[test]
+fn accomplishments_count_retained_completions_once_by_local_date_and_project() {
+    let (engine, _dir) = empty();
+    let completed_at = |day, hour| local_ms(day, hour, 0).unwrap();
+    engine.with_store_mut(|store| {
+        let mut project = Project::new("Garden");
+        project.id = "garden".into();
+        store.state.project.insert("garden", project);
+        let mut parent = Task::new("Water plants", "garden");
+        parent.id = "parent".into();
+        parent.is_done = true;
+        parent.done_on = Some(completed_at("2026-02-08", 15));
+        store.state.task.insert("parent", parent.clone());
+        let mut child = Task::new("Fill watering can", "garden");
+        child.id = "child".into();
+        child.is_done = true;
+        child.done_on = Some(completed_at("2026-02-08", 7));
+        child.parent_id = Some("parent".into());
+        let mut reopened = Task::new("Reopened", "garden");
+        reopened.id = "reopened".into();
+        reopened.done_on = parent.done_on;
+        store.state.task.insert("reopened", reopened.clone());
+        reopened.is_done = true;
+        let mut undated = Task::new("Imported without date", "garden");
+        undated.id = "undated".into();
+        undated.is_done = true;
+        store.state.task.insert("undated", undated);
+        let mut older = Task::new("Planted seeds", "garden");
+        older.id = "older".into();
+        older.is_done = true;
+        older.done_on = Some(completed_at("2025-12-30", 10));
+        store.state.rest.insert(
+            "archiveYoung".into(),
+            serde_json::json!({"task":{"entities":{"parent":parent,"child":child,"reopened":reopened}}}),
+        );
+        store.state.rest.insert(
+            "archiveOld".into(),
+            serde_json::json!({"task":{"entities":{"child":child,"older":older}}}),
+        );
+    });
+
+    let as_of = completed_at("2026-02-08", 20);
+    let query = |period, offset, week_start| {
+        engine.with_store(|store| crate::accomplishments::query(store, period, offset, week_start, as_of))
+    };
+    let day = query(AccomplishmentPeriod::Day, 0, 1);
+    assert_eq!(
+        day.time_buckets.iter().map(|bucket| bucket.count).collect::<Vec<_>>(),
+        [0, 1, 1, 0]
+    );
+    assert_eq!(
+        day.tasks.iter().map(|task| task.id.as_str()).collect::<Vec<_>>(),
+        ["parent", "child"]
+    );
+    assert_eq!(day.tasks[1].parent_id.as_deref(), Some("parent"));
+    assert_eq!(day.projects[0].name, "Garden");
+    assert_eq!(day.projects[0].count, 2);
+
+    let sunday = query(AccomplishmentPeriod::Week, 0, 7);
+    assert_eq!(sunday.start_day, "2026-02-08");
+    assert_eq!(sunday.tasks[1].bucket_index, 0);
+    let monday = query(AccomplishmentPeriod::Week, 0, 1);
+    assert_eq!(monday.start_day, "2026-02-02");
+    assert_eq!(monday.tasks[1].bucket_index, 6);
+
+    let month = query(AccomplishmentPeriod::Month, 0, 1);
+    assert_eq!(month.end_day, "2026-02-28");
+    assert_eq!(month.time_buckets.len(), 4);
+    assert_eq!(month.tasks[0].bucket_index, 1);
+    let previous_year = query(AccomplishmentPeriod::Year, -1, 1);
+    assert_eq!(previous_year.tasks[0].bucket_index, 11);
+    let all = query(AccomplishmentPeriod::AllTime, 0, 1);
+    assert_eq!(all.start_day, "2025-01-01");
+    assert_eq!(
+        all.time_buckets.iter().map(|bucket| bucket.count).collect::<Vec<_>>(),
+        [1, 2]
+    );
+}
+
+#[test]
+fn accomplishments_reflect_archive_reopen_and_undo_through_the_engine() {
+    let (engine, _dir) = empty();
+    engine.add_task("Make one thing".into(), View::Today);
+    let id = id_of(&engine, "Make one thing");
+    let read = || engine.accomplishments(AccomplishmentPeriod::AllTime, 0, 1).tasks.len();
+    assert_eq!(read(), 0);
+    engine.complete_by_title("Make one thing".into());
+    assert_eq!(read(), 1);
+    let archive = engine.archive_done();
+    assert_eq!(read(), 1);
+    assert!(engine.undo_batch(archive.undo.unwrap()).changed);
+    assert_eq!(read(), 0, "restoring from archive reopens the task");
+    assert!(engine.set_done(id.clone(), true).changed);
+    assert_eq!(read(), 1);
+    let reopened = engine.reopen_tasks(vec![id]);
+    assert_eq!(read(), 0);
+    engine.undo_batch(reopened.undo.unwrap());
+    assert_eq!(read(), 1);
+}

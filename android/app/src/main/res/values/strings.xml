@@ -363,4 +363,33 @@
     <string name="local_reset_all_done">Data and settings erased on this device. Sync is off.</string>
     <string name="local_reset_failed">Momentum could not finish the reset. Check the sync setting, then retry the same action in Data &amp; Backups.</string>
     <string name="local_reset_search_failed">Momentum could not clear system search before the reset.</string>
+    <string name="accomplishments">Accomplishments</string>
+    <string name="accomplishments_settings_hint">Show completed tasks by day, week, month, year, and all time.</string>
+    <string name="accomplishments_day">Day</string>
+    <string name="accomplishments_week">Week</string>
+    <string name="accomplishments_month">Month</string>
+    <string name="accomplishments_year">Year</string>
+    <string name="accomplishments_all_time">All time</string>
+    <string name="accomplishments_this_week">This week</string>
+    <string name="accomplishments_week_of">Week of %1$s</string>
+    <string name="accomplishments_date_range">%1$s – %2$s</string>
+    <string name="accomplishments_previous">Previous period (%1$s)</string>
+    <string name="accomplishments_next">Next period (%1$s)</string>
+    <string name="accomplishments_period_option">Period: %1$s</string>
+    <string name="accomplishments_by_time">By time</string>
+    <string name="accomplishments_by_project">By project</string>
+    <string name="accomplishments_bar_hint">Select a bar to see what you finished.</string>
+    <string name="accomplishments_project_hint">Select a project to see what you finished.</string>
+    <string name="accomplishments_show_tasks">Show completed tasks</string>
+    <string name="accomplishments_hide_tasks">Hide completed tasks</string>
+    <string name="accomplishments_empty_selection">No completed tasks recorded here.</string>
+    <string name="accomplishments_empty">No completed tasks recorded for this period.</string>
+    <string name="accomplishments_load_failed">Couldn’t load completed tasks.</string>
+    <string name="accomplishments_unknown_project">Unknown project</string>
+    <string name="accomplishments_chart_value">%1$s · %2$s</string>
+    <plurals name="accomplishments_count">
+        <item quantity="one">%d task completed</item>
+        <item quantity="other">%d tasks completed</item>
+    </plurals>
+    <string name="accomplishments_celebration_announcement">Celebrating your completed tasks</string>
 </resources>

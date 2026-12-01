@@ -247,6 +247,34 @@ The panel is a plain vertical box, not a status page, because a status page coll
 when placed inside the scrolling list column. After archiving, the view falls back to its
 normal empty state.
 
+### 2.6c Accomplishments (F-085)
+
+Enable Accomplishments in task preferences to show its native navigation entry.
+The device setting starts off. Enabling it reveals available history immediately,
+including archived tasks and synced tasks already present on the device.
+The shared engine reads task completion dates. Reopening or deleting a task
+removes its completion from the view. Each task ID, including each completed
+recurring occurrence and explicitly completed subtask, contributes once.
+Tasks without a recorded completion date are omitted.
+
+- **Day:** four six-hour local time ranges.
+- **Week:** calendar days. Apple and Android use the native calendar's first
+  weekday. Linux follows GTK's translated week-start convention, which can
+  differ from the date locale when the two locale settings intentionally differ.
+- **Month:** groups of up to seven days beginning on the first of the month.
+- **Year:** calendar months.
+- **All time:** calendar years covering the retained history.
+
+The view opens to Day. The time chart uses the selected period's intervals.
+The project chart shows the distribution of the period's completions by project.
+Select a chart value or project to review its tasks. Every chart value exposes
+a readable label and exact count. The charts use native theme colors.
+
+Celebrate is available for periods with completed tasks. It plays a visual
+marching-band procession in the app window when requested, with a static
+celebration when Reduce Motion or the platform's equivalent is enabled.
+Accomplishments needs no network, separate tracking, goals or streaks.
+
 ### 2.7 Search
 
 Own screen with a search field replacing the quick-add box. Live results with a 120 ms

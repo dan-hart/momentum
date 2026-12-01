@@ -5046,3 +5046,104 @@ msgstr "Die Änderungen wurden auf diesem Gerät angewendet. Die Synchronisierun
 #: crates/app/src/window.rs:4587
 msgid "Could not finish updating this device."
 msgstr "Die Änderungen auf diesem Gerät konnten nicht abgeschlossen werden."
+
+msgid "Accomplishments"
+msgstr "Erfolge"
+
+msgid "All time"
+msgstr "Gesamter Zeitraum"
+
+msgid "By project"
+msgstr "Nach Projekt"
+
+msgid "By time"
+msgstr "Nach Zeit"
+
+msgid "Chart view"
+msgstr "Diagrammansicht"
+
+msgid "Completed tasks"
+msgstr "Erledigte Aufgaben"
+
+msgid "Completed tasks by project"
+msgstr "Erledigte Aufgaben nach Projekt"
+
+msgid "Completed tasks by time"
+msgstr "Erledigte Aufgaben nach Zeit"
+
+msgid "Could not load completed tasks."
+msgstr "Erledigte Aufgaben konnten nicht geladen werden."
+
+msgid "Day"
+msgstr "Tag"
+
+msgid "Inbox"
+msgstr "Eingang"
+
+msgid "Loading completed tasks…"
+msgstr "Erledigte Aufgaben werden geladen …"
+
+msgid "Marching band celebration"
+msgstr "Feier mit Marschkapelle"
+
+msgid "Month"
+msgstr "Monat"
+
+msgid "Next period"
+msgstr "Nächster Zeitraum"
+
+msgid "No completed tasks recorded for this period."
+msgstr "Für diesen Zeitraum sind keine erledigten Aufgaben erfasst."
+
+msgid "No completed tasks recorded here."
+msgstr "Hier sind keine erledigten Aufgaben erfasst."
+
+msgid "Period"
+msgstr "Zeitraum"
+
+msgid "Previous period"
+msgstr "Vorheriger Zeitraum"
+
+msgid "Select a bar to revisit what you finished."
+msgstr "Wähle einen Balken aus, um die erledigten Aufgaben zu sehen."
+
+msgid "Select a project to revisit what you finished."
+msgstr "Wähle ein Projekt aus, um die erledigten Aufgaben zu sehen."
+
+msgid "Show Accomplishments"
+msgstr "Erfolge anzeigen"
+
+msgid "Show completed tasks by day, week, month, year, or all time."
+msgstr "Zeige erledigte Aufgaben pro Tag, Woche, Monat, Jahr oder für den gesamten Zeitraum an."
+
+msgid "This month"
+msgstr "Dieser Monat"
+
+msgid "This week"
+msgstr "Diese Woche"
+
+msgid "This year"
+msgstr "Dieses Jahr"
+
+msgid "Untitled task"
+msgstr "Unbenannte Aufgabe"
+
+msgid "Week"
+msgstr "Woche"
+
+msgid "Year"
+msgstr "Jahr"
+
+msgid "completed tasks charts history"
+msgstr "erledigte Aufgaben Diagramme Verlauf"
+
+msgid "{} – {}"
+msgstr "{} – {}"
+
+msgid "{} task completed"
+msgid_plural "{} tasks completed"
+msgstr[0] "{} Aufgabe erledigt"
+msgstr[1] "{} Aufgaben erledigt"
+
+msgid "Show more"
+msgstr "Mehr anzeigen"

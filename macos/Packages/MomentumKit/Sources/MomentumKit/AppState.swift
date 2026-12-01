@@ -76,6 +76,8 @@ public final class AppState {
     public let reminders: RemindersImport
 
     public private(set) var view: View = .today
+    public private(set) var isShowingAccomplishments = false
+    public private(set) var accomplishmentsRevision = 0
     public private(set) var dayStatus: DayStatus
     public private(set) var listing: Listing
     public private(set) var sidebar: Sidebar
@@ -357,6 +359,7 @@ public final class AppState {
         appSettingsSync = engine.settingsSyncStatus()
         refreshAppSettings(force: true)
         let p = prefs
+        if !p.accomplishmentsEnabled { isShowingAccomplishments = false }
         if selectedSyncMethod != p.syncMethod {
             selectedSyncMethod = p.syncMethod
             engine.stopNextcloudPush()
@@ -390,7 +393,15 @@ public final class AppState {
 
     // MARK: Views
 
+    public func showAccomplishments() {
+        guard prefs.accomplishmentsEnabled else { return }
+        if view == .search { go(to: .today) }
+        selection.removeAll()
+        isShowingAccomplishments = true
+    }
+
     public func go(to view: View) {
+        isShowingAccomplishments = false
         selection.removeAll()
         archiveLimit = 100
         self.view = view
@@ -444,6 +455,7 @@ public final class AppState {
     }
 
     private func refreshListing() {
+        if isShowingAccomplishments { accomplishmentsRevision &+= 1 }
         sidebar = engine.sidebar()
         let requestedView = view
         let requestedDay = engine.listingWithDayStatus(view: view, archiveLimit: archiveLimit)

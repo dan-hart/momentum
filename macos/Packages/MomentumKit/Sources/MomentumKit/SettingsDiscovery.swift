@@ -45,6 +45,7 @@ public enum SettingsDiscovery {
         "tasks.upcoming": ("Upcoming range", ""),
         "tasks.day-period-visibility": ("Show Morning and Evening tasks in Today", "night evening morning Nacht Abend Morgen"),
         "tasks.archive": ("Archive completed tasks immediately", ""),
+        "tasks.accomplishments": ("Accomplishments", "statistics charts completion Statistik Diagramme erledigt"),
         "tasks.dynamic-messages": ("Dynamic empty-state messages", ""),
         "appearance.colors": ("Color-code projects and tags", ""),
         "appearance.accent": ("Accent Color", ""),

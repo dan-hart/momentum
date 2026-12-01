@@ -82,6 +82,7 @@
       <summary>Primary modifier for app shortcuts (Ctrl+E becomes Super+E with "super")</summary>
     </key>
     <key name="auto-archive" type="b"><default>false</default><summary>Move a task to the archive as soon as it is completed</summary></key>
+    <key name="show-accomplishments" type="b"><default>false</default><summary>Show Accomplishments</summary></key>
     <key name="dynamic-empty-state-messages" type="b"><default>true</default><summary>Encouraging empty-state messages</summary></key>
     <key name="completion-sound-volume" type="d"><range min="0.0" max="1.0"/><default>0.35</default><summary>Completion and preview volume</summary></key>
     <key name="completion-sound" type="b"><default>false</default><summary>Play a short sound when a task is completed</summary></key>

@@ -12,6 +12,10 @@
 //! With the `ffi` feature the same types carry UniFFI attributes; `crates/momentum-ffi`
 //! builds the library the Swift package links against.
 
+mod accomplishments;
+pub use accomplishments::{
+    AccomplishmentBucket, AccomplishmentPeriod, AccomplishmentProject, AccomplishmentTask, Accomplishments,
+};
 mod backup;
 pub mod demo;
 mod engine;

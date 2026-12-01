@@ -31,6 +31,7 @@ data class AppSettings(
     val completionSoundRaw: String? = null,
     val completionSoundVolume: Float = 0.35f,
     val dynamicEmptyMessages: Boolean = true,
+    val accomplishments: Boolean = false,
     val completionSoundChoice: CompletionSoundChoice = CompletionSoundChoice.defaultChoice,
     val provider: SyncProvider = SyncProvider.Off,
     val automaticSync: Boolean = true,
@@ -137,6 +138,10 @@ class MomentumRepository internal constructor(
             .mapNotNull { id -> taskRow(id)?.title?.let { id to it } }.toMap()
         Snapshot(list, sidebar(), projects(), tags(), preferences(), appSettings(nativePreferencesForDisplay()), syncStatus(), canUndo(), parents, settingsSyncStatus(), portableError, dayListing?.status, hasBackupRecovery())
     }!! // Snapshots have unconditional admission and always produce a value.
+    suspend fun accomplishments(period: AccomplishmentPeriod, offset: Int, weekStart: UByte): Accomplishments? = read {
+        if (store.data.first()[accomplishmentsKey] == true) accomplishments(period, offset, weekStart) else null
+    }
+
     suspend fun settings(): AppSettings = read { refreshPortableLocked(this); appSettings(nativePreferencesForDisplay()) }
     private suspend fun nativePreferencesForDisplay(): androidx.datastore.preferences.core.Preferences = try {
         store.data.first().also { lastNativePreferences = it }
@@ -304,6 +309,8 @@ class MomentumRepository internal constructor(
     }
 }
 
+private val accomplishmentsKey = booleanPreferencesKey("accomplishments")
+
 private fun appSettings(prefs: androidx.datastore.preferences.core.Preferences): AppSettings = AppSettings(
     appearance = enumValueOr(prefs[stringPreferencesKey("appearance")], Appearance.System),
     dynamicColor = prefs[booleanPreferencesKey("dynamic-color")] ?: false,
@@ -313,6 +320,7 @@ private fun appSettings(prefs: androidx.datastore.preferences.core.Preferences):
     completionSound = prefs[booleanPreferencesKey("completion-sound")] ?: false,
     completionSoundVolume = com.codedbydan.momentum.platform.boundedSoundVolume(prefs[floatPreferencesKey("completion-sound-volume")] ?: 0.35f),
     dynamicEmptyMessages = prefs[booleanPreferencesKey("dynamic-empty-messages")] ?: true,
+    accomplishments = prefs[accomplishmentsKey] ?: false,
     completionSoundChoice = CompletionSoundChoice.resolve(prefs[stringPreferencesKey("completion-sound-choice")]
         ?: if(prefs[booleanPreferencesKey("completion-sound")] != null) "bright-finish" else null),
     completionSoundRaw = prefs[stringPreferencesKey("completion-sound-choice")],
@@ -356,6 +364,7 @@ private fun writeSettings(it: MutablePreferences, settings: AppSettings) {
     it[booleanPreferencesKey("completion-sound")] = settings.completionSound
     it[floatPreferencesKey("completion-sound-volume")] = com.codedbydan.momentum.platform.boundedSoundVolume(settings.completionSoundVolume)
     it[booleanPreferencesKey("dynamic-empty-messages")] = settings.dynamicEmptyMessages
+    it[accomplishmentsKey] = settings.accomplishments
     val soundKey = stringPreferencesKey("completion-sound-choice")
     if(it[soundKey] == null || settings.completionSoundRaw == settings.completionSoundChoice.key || CompletionSoundChoice.resolve(it[soundKey]) != settings.completionSoundChoice) it[soundKey] = settings.completionSoundChoice.key
     it[stringPreferencesKey("provider")] = settings.provider.name

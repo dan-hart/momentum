@@ -174,6 +174,7 @@ pub fn reset_settings() {
         "auto-sync",
         "background-sync",
         "auto-archive",
+        "show-accomplishments",
         "completion-sound",
         "completion-sound-choice",
         "run-in-background",

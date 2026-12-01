@@ -37,6 +37,7 @@ public enum TaskWorkspacePolicy {
 }
 
 public struct TaskWorkspaceState: Equatable, Sendable {
+    public private(set) var isShowingAccomplishments = false
     public private(set) var selection: MomentumCore.View
     public private(set) var columnVisibility: TaskWorkspacePresentation
     public private(set) var preferredCompactColumn: TaskWorkspaceColumn
@@ -63,7 +64,21 @@ public struct TaskWorkspaceState: Equatable, Sendable {
         _ view: MomentumCore.View,
         layout: TaskWorkspacePresentation
     ) {
+        isShowingAccomplishments = false
         selection = view
+        showDetail(layout: layout)
+    }
+
+    public mutating func showAccomplishments(layout: TaskWorkspacePresentation) {
+        isShowingAccomplishments = true
+        showDetail(layout: layout)
+    }
+
+    public mutating func hideAccomplishments() {
+        isShowingAccomplishments = false
+    }
+
+    public mutating func showDetail(layout: TaskWorkspacePresentation) {
         preferredCompactColumn = .detail
         columnVisibility = layout
     }

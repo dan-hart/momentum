@@ -12,7 +12,15 @@ struct ListPicker: SwiftUI.View {
     @AppStorage(PrefKey.colorfulLabels) private var colorful = true
     let snapshot: TaskSnapshot?
     @Binding var selection: MomentumCore.View
+    var accomplishmentsEnabled = false
+    var isShowingAccomplishments = false
+    var showAccomplishments: () -> Void = {}
     @State private var context: EditableContext?
+
+    private enum Destination: Hashable {
+        case tasks(MomentumCore.View)
+        case accomplishments
+    }
 
     private struct EditableContext: Identifiable {
         let id = UUID()
@@ -25,18 +33,18 @@ struct ListPicker: SwiftUI.View {
     var body: some SwiftUI.View {
         List(selection: listSelection) {
             Section {
-                NavigationLink(value: MomentumCore.View.today) {
+                NavigationLink(value: Destination.tasks(.today)) {
                     sidebarLabel("Today", systemImage: "star", selectedImage: "star.fill", view: .today)
                 }
                     .accessibilityIdentifier("list-today")
                 if snapshot?.sidebar.fixed.contains(where: { $0.view == .morning }) == true {
-                    NavigationLink(value: MomentumCore.View.morning) {
+                    NavigationLink(value: Destination.tasks(.morning)) {
                         sidebarLabel("Morning", systemImage: "sun.max", selectedImage: "sun.max.fill", view: .morning)
                     }
                         .accessibilityIdentifier("list-morning")
                 }
                 if snapshot?.sidebar.fixed.contains(where: { $0.view == .tonight }) == true {
-                    NavigationLink(value: MomentumCore.View.tonight) {
+                    NavigationLink(value: Destination.tasks(.tonight)) {
                         sidebarLabel("Evening", systemImage: "moon", selectedImage: "moon.fill", view: .tonight)
                     }
                         .accessibilityIdentifier("list-evening")
@@ -45,7 +53,7 @@ struct ListPicker: SwiftUI.View {
             if let snapshot {
                 Section {
                     ForEach(snapshot.sidebar.projects, id: \.view) { project in
-                        NavigationLink(value: project.view) {
+                        NavigationLink(value: Destination.tasks(project.view)) {
                             contextLabel(project.title, systemImage: "folder.fill",
                                          color: project.color, count: project.taskCount, view: project.view)
                         }
@@ -67,7 +75,7 @@ struct ListPicker: SwiftUI.View {
                 } header: { Text("Projects").foregroundStyle(AccentTheme.secondaryText) }
                 Section {
                     ForEach(snapshot.sidebar.tags, id: \.view) { tag in
-                        NavigationLink(value: tag.view) {
+                        NavigationLink(value: Destination.tasks(tag.view)) {
                             contextLabel(tag.title, systemImage: "tag.fill",
                                          color: tag.color, count: tag.taskCount, view: tag.view)
                         }
@@ -89,7 +97,13 @@ struct ListPicker: SwiftUI.View {
                 } header: { Text("Tags").foregroundStyle(AccentTheme.secondaryText) }
             }
             Section {
-                NavigationLink(value: MomentumCore.View.archive) {
+                if accomplishmentsEnabled {
+                    NavigationLink(value: Destination.accomplishments) {
+                        Label(AccomplishmentsView.title, systemImage: "chart.bar.xaxis")
+                    }
+                    .accessibilityIdentifier("sidebar-accomplishments")
+                }
+                NavigationLink(value: Destination.tasks(.archive)) {
                     sidebarLabel("Archive", systemImage: "archivebox", selectedImage: "archivebox.fill", view: .archive)
                 }
             }
@@ -107,11 +121,16 @@ struct ListPicker: SwiftUI.View {
         }
     }
 
-    private var listSelection: Binding<MomentumCore.View?> {
-        Binding(
-            get: { selection },
-            set: { if let view = $0 { selection = view } }
-        )
+    private var listSelection: Binding<Destination?> {
+        Binding {
+            isShowingAccomplishments ? .accomplishments : .tasks(selection)
+        } set: {
+            switch $0 {
+            case .accomplishments: showAccomplishments()
+            case .tasks(let view): selection = view
+            case nil: break
+            }
+        }
     }
 
     private func sidebarLabel(_ title: LocalizedStringKey, systemImage: String,
@@ -144,7 +163,7 @@ struct ListPicker: SwiftUI.View {
     private func sidebarSymbol(_ systemImage: String, selectedImage: String,
                                view: MomentumCore.View) -> some SwiftUI.View {
         let motion = InteractionMotionPolicy.presentation(reduceMotion: reduceMotion)
-        return Image(systemName: selection == view ? selectedImage : systemImage)
+        return Image(systemName: !isShowingAccomplishments && selection == view ? selectedImage : systemImage)
             .contentTransition(.symbolEffect(.replace))
             .transaction { if !motion.usesSymbolTransition { $0.animation = nil; $0.disablesAnimations = true } }
             .animation(motion.animation, value: selection == view)

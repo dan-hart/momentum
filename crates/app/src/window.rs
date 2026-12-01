@@ -104,6 +104,8 @@ mod imp {
         #[template_child]
         pub task_header: TemplateChild<adw::HeaderBar>,
         #[template_child]
+        pub view_options_button: TemplateChild<gtk::MenuButton>,
+        #[template_child]
         pub task_box: TemplateChild<gtk::Box>,
         pub current_list: RefCell<Option<gtk::ListBox>>,
         pub completion_message: RefCell<crate::empty_messages::Selection>,
@@ -132,6 +134,8 @@ mod imp {
         pub engine: Arc<Engine>,
         pub view: RefCell<View>,
         pub views: RefCell<Vec<Option<View>>>,
+        pub accomplishments_index: Cell<Option<i32>>,
+        pub(super) accomplishments: RefCell<Option<Rc<crate::accomplishments::Page>>>,
         pub rows: RefCell<Vec<String>>,
         pub(super) task_presentation: RefCell<Option<TaskPresentation>>,
         pub filter: RefCell<String>,
@@ -189,6 +193,7 @@ mod imp {
                 sidebar_list: Default::default(),
                 content_page: Default::default(),
                 task_header: Default::default(),
+                view_options_button: Default::default(),
                 task_box: Default::default(),
                 current_list: Default::default(),
                 completion_message: Default::default(),
@@ -207,6 +212,8 @@ mod imp {
                 engine: if demo { Engine::demo(dir) } else { Engine::open(dir) },
                 view: RefCell::new(View::Today),
                 views: Default::default(),
+                accomplishments_index: Default::default(),
+                accomplishments: Default::default(),
                 rows: Default::default(),
                 task_presentation: Default::default(),
                 filter: Default::default(),
@@ -698,18 +705,37 @@ impl MomentumWindow {
             self,
             move |_| w.refresh()
         ));
+        imp.settings.connect_changed(
+            Some("show-accomplishments"),
+            glib::clone!(
+                #[weak(rename_to = w)]
+                self,
+                move |settings, _| {
+                    if !settings.boolean("show-accomplishments") && w.imp().accomplishments.borrow().is_some() {
+                        w.go_to(View::Today);
+                    } else {
+                        w.refresh_sidebar();
+                    }
+                }
+            ),
+        );
         imp.sidebar_list.connect_row_selected(glib::clone!(
             #[weak(rename_to = w)]
             self,
             move |_, row| {
                 let Some(row) = row else { return };
+                if Some(row.index()) == w.imp().accomplishments_index.get() {
+                    w.show_accomplishments();
+                    return;
+                }
                 let view = w.imp().views.borrow().get(row.index() as usize).cloned().flatten();
                 let Some(view) = view else { return };
                 // Sidebar refreshes reselect the current destination. That is
                 // not navigation and must preserve the list and archive page.
-                if *w.imp().view.borrow() == view {
+                if *w.imp().view.borrow() == view && w.imp().accomplishments.borrow().is_none() {
                     return;
                 }
+                w.imp().accomplishments.borrow_mut().take();
                 *w.imp().view.borrow_mut() = view;
                 w.imp().archive_shown.set(100);
                 if w.imp().split_view.is_collapsed() {
@@ -2460,19 +2486,21 @@ impl MomentumWindow {
 
     fn update_context_actions(&self) {
         let view = self.imp().view.borrow().clone();
+        let accomplishments = self.imp().accomplishments.borrow().is_some();
         let (editable, deletable) = match &view {
             View::Project { id } => (true, id != INBOX_PROJECT_ID),
             View::Tag { .. } => (true, true),
             _ => (false, false),
         };
-        let can_clean_up =
-            matches!(&view, View::Project { id } if id == INBOX_PROJECT_ID) && !self.imp().selecting.get();
+        let can_clean_up = matches!(&view, View::Project { id } if id == INBOX_PROJECT_ID)
+            && !self.imp().selecting.get()
+            && !accomplishments;
         self.imp().inbox_cleanup_clamp.set_visible(can_clean_up);
         // Coming Up is always one section per day, so its Group By choice is disabled.
-        let groupable = view != View::Upcoming;
+        let groupable = view != View::Upcoming && !accomplishments;
         for (name, on) in [
-            ("edit-context", editable),
-            ("delete-context", deletable),
+            ("edit-context", editable && !accomplishments),
+            ("delete-context", deletable && !accomplishments),
             ("group-by", groupable),
             ("clean-up-inbox", can_clean_up),
         ] {
@@ -2702,10 +2730,6 @@ impl MomentumWindow {
         if self.engine().pending_count() > 0 {
             self.schedule_sync();
         }
-        // Menu item stays visible but disabled when there is nothing to archive (HIG).
-        if let Some(a) = self.lookup_action("archive-done").and_downcast::<gio::SimpleAction>() {
-            a.set_enabled(self.engine().can_archive());
-        }
         self.refresh_sidebar();
         self.render_tasks(true);
     }
@@ -2843,6 +2867,7 @@ impl MomentumWindow {
     fn refresh_sidebar(&self) {
         let imp = self.imp();
         let current = imp.view.borrow().clone();
+        imp.accomplishments_index.set(None);
         imp.sidebar_list.remove_all();
         imp.views.borrow_mut().clear();
         let sidebar = imp.engine.sidebar();
@@ -2858,6 +2883,14 @@ impl MomentumWindow {
                 View::Project { .. } | View::Tag { .. } => continue,
             };
             self.sidebar_row(&name, icon, Some(entry.view.clone()), None, None);
+        }
+        if imp.settings.boolean("show-accomplishments") {
+            let row = adw::ActionRow::builder().title(gettext("Accomplishments")).build();
+            row.set_widget_name("accomplishments-destination");
+            row.add_prefix(&gtk::Image::from_icon_name("applications-graphics-symbolic"));
+            imp.accomplishments_index.set(Some(imp.views.borrow().len() as i32));
+            imp.sidebar_list.append(&row);
+            imp.views.borrow_mut().push(None);
         }
         self.sidebar_row(&gettext("Projects"), "", None, None, Some("projects-collapsed"));
         let colorful = self.colorful();
@@ -2882,6 +2915,13 @@ impl MomentumWindow {
                     t.color.as_deref().filter(|_| colorful),
                     None,
                 );
+            }
+        }
+        if imp.accomplishments.borrow().is_some() {
+            if let Some(index) = imp.accomplishments_index.get() {
+                imp.sidebar_list
+                    .select_row(imp.sidebar_list.row_at_index(index).as_ref());
+                return;
             }
         }
         if matches!(current, View::Morning | View::Tonight)
@@ -2915,6 +2955,23 @@ impl MomentumWindow {
             .select_row(imp.sidebar_list.row_at_index(idx as i32).as_ref());
     }
 
+    fn show_accomplishments(&self) {
+        let imp = self.imp();
+        if !imp.settings.boolean("show-accomplishments") || imp.accomplishments.borrow().is_some() {
+            return;
+        }
+        if imp.selecting.get() {
+            imp.selecting.set(false);
+            imp.selected.borrow_mut().clear();
+            self.set_selection_chrome(false);
+        }
+        *imp.accomplishments.borrow_mut() = Some(crate::accomplishments::Page::new(self.engine()));
+        if imp.split_view.is_collapsed() {
+            imp.split_view.set_show_sidebar(false);
+        }
+        self.refresh_tasks();
+    }
+
     /// Switch view, leaving search, and select the matching sidebar row.
     pub fn go_to(&self, view: View) {
         let imp = self.imp();
@@ -2923,6 +2980,7 @@ impl MomentumWindow {
             imp.selected.borrow_mut().clear();
             self.set_selection_chrome(false);
         }
+        imp.accomplishments.borrow_mut().take();
         imp.archive_shown.set(100);
         *imp.view.borrow_mut() = view;
         if imp.split_view.is_collapsed() {
@@ -3366,6 +3424,28 @@ impl MomentumWindow {
     fn render_tasks(&self, skip_unchanged: bool) {
         let imp = self.imp();
         self.update_context_actions();
+        let accomplishments = imp.accomplishments.borrow().clone();
+        imp.view_options_button.set_visible(accomplishments.is_none());
+        // Keep the list's archive action disabled while showing read-only history.
+        if let Some(action) = self.lookup_action("archive-done").and_downcast::<gio::SimpleAction>() {
+            let enabled = accomplishments.is_none() && imp.engine.can_archive();
+            action.set_enabled(enabled);
+        }
+        if let Some(page) = accomplishments {
+            imp.content_page.set_title(&gettext("Accomplishments"));
+            imp.add_clamp.set_visible(false);
+            imp.search_clamp.set_visible(false);
+            imp.empty.set_visible(false);
+            if page.widget().parent().is_none() {
+                self.clear_sections();
+                imp.task_presentation.borrow_mut().take();
+                imp.task_box.append(page.widget());
+            }
+            imp.task_box.set_visible(true);
+            page.refresh();
+            self.update_sync_button();
+            return;
+        }
         let view = imp.view.borrow().clone();
         let searching = view == View::Search;
         imp.add_clamp.set_visible(!searching && !imp.selecting.get());
@@ -3807,17 +3887,20 @@ impl MomentumWindow {
             .borrow()
             .iter()
             .enumerate()
-            .filter(|(_, v)| v.is_some())
+            .filter(|(idx, v)| v.is_some() || Some(*idx as i32) == imp.accomplishments_index.get())
             .map(|(i, _)| i)
             .collect();
         if views.is_empty() {
             return;
         }
-        let current = imp
-            .views
-            .borrow()
-            .iter()
-            .position(|v| v.as_ref() == Some(&*imp.view.borrow()));
+        let current = if imp.accomplishments.borrow().is_some() {
+            imp.accomplishments_index.get().map(|i| i as usize)
+        } else {
+            imp.views
+                .borrow()
+                .iter()
+                .position(|v| v.as_ref() == Some(&*imp.view.borrow()))
+        };
         let pos = current.and_then(|c| views.iter().position(|&i| i == c)).unwrap_or(0) as i32;
         let next = (pos + delta).rem_euclid(views.len() as i32) as usize;
         imp.sidebar_list

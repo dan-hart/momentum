@@ -363,4 +363,33 @@
     <string name="local_reset_all_done">Daten und Einstellungen auf diesem Gerät gelöscht. Die Synchronisierung ist ausgeschaltet.</string>
     <string name="local_reset_failed">Momentum konnte das Zurücksetzen nicht abschließen. Prüfe die Synchronisierungseinstellung und wiederhole die Aktion unter „Daten &amp; Sicherungen“.</string>
     <string name="local_reset_search_failed">Momentum konnte die Systemsuche vor dem Zurücksetzen nicht leeren.</string>
+    <string name="accomplishments">Erfolge</string>
+    <string name="accomplishments_settings_hint">Zeige erledigte Aufgaben nach Tag, Woche, Monat, Jahr und für die gesamte Zeit.</string>
+    <string name="accomplishments_day">Tag</string>
+    <string name="accomplishments_week">Woche</string>
+    <string name="accomplishments_month">Monat</string>
+    <string name="accomplishments_year">Jahr</string>
+    <string name="accomplishments_all_time">Gesamt</string>
+    <string name="accomplishments_this_week">Diese Woche</string>
+    <string name="accomplishments_week_of">Woche ab %1$s</string>
+    <string name="accomplishments_date_range">%1$s – %2$s</string>
+    <string name="accomplishments_previous">Vorheriger Zeitraum (%1$s)</string>
+    <string name="accomplishments_next">Nächster Zeitraum (%1$s)</string>
+    <string name="accomplishments_period_option">Zeitraum: %1$s</string>
+    <string name="accomplishments_by_time">Nach Zeit</string>
+    <string name="accomplishments_by_project">Nach Projekt</string>
+    <string name="accomplishments_bar_hint">Wähle einen Balken aus, um die erledigten Aufgaben zu sehen.</string>
+    <string name="accomplishments_project_hint">Wähle ein Projekt aus, um die erledigten Aufgaben zu sehen.</string>
+    <string name="accomplishments_show_tasks">Erledigte Aufgaben anzeigen</string>
+    <string name="accomplishments_hide_tasks">Erledigte Aufgaben ausblenden</string>
+    <string name="accomplishments_empty_selection">Hier sind keine erledigten Aufgaben erfasst.</string>
+    <string name="accomplishments_empty">Für diesen Zeitraum sind keine erledigten Aufgaben erfasst.</string>
+    <string name="accomplishments_load_failed">Erledigte Aufgaben konnten nicht geladen werden.</string>
+    <string name="accomplishments_unknown_project">Unbekanntes Projekt</string>
+    <string name="accomplishments_chart_value">%1$s · %2$s</string>
+    <plurals name="accomplishments_count">
+        <item quantity="one">%d Aufgabe erledigt</item>
+        <item quantity="other">%d Aufgaben erledigt</item>
+    </plurals>
+    <string name="accomplishments_celebration_announcement">Wir feiern deine erledigten Aufgaben</string>
 </resources>

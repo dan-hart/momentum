@@ -50,6 +50,7 @@ private data class OrganizationEdit(val project: Boolean, val id: String?, val t
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
         val locale = LocalLocale.current.platformLocale
+        val showingAccomplishments = state.showingAccomplishments && state.snapshot?.settings?.accomplishments == true
         val clipboardTitle = stringResource(R.string.title)
         val clipboardFailure = stringResource(R.string.clipboard_copy_failed)
         val clipboardUnsupported = stringResource(R.string.clipboard_large_unsupported)
@@ -74,11 +75,11 @@ private data class OrganizationEdit(val project: Boolean, val id: String?, val t
         var searchingWithKeyboard by remember { mutableStateOf(false) }
         val keyboard = rememberAppKeyboardCommands(vm,
             modal = options || rowMenu != null || move != null || tag != null || organization != null ||
-                deletion != null || subtask != null || repeat != null || repeatConfiguration != null || drawer.isOpen || keyboardHelp,
+                deletion != null || subtask != null || repeat != null || repeatConfiguration != null || drawer.isOpen || keyboardHelp || showingAccomplishments,
             newProject = { organization = OrganizationEdit(true, null, "", null) },
             search = { vm.tab(Tab.Search); searchFocusRevision++ }, move = { move = it },
             repeat = { repeat = it }, help = { keyboardHelp = true })
-        LaunchedEffect(state.tab, state.view, searchFocusRevision) { if(state.tab == Tab.Search) searchFocus.requestFocus() }
+        LaunchedEffect(state.tab, state.view, searchFocusRevision, showingAccomplishments) { if(state.tab == Tab.Search && !showingAccomplishments) searchFocus.requestFocus() }
         val settingsFeedback = state.settingsFeedback
         val settingsFeedbackText = settingsFeedback?.let { stringResource(it) }
         LaunchedEffect(settingsFeedback, settingsFeedbackText) {
@@ -96,18 +97,30 @@ private data class OrganizationEdit(val project: Boolean, val id: String?, val t
             if(result == SnackbarResult.ActionPerformed) outcome.undo?.let { id -> vm.action { undoBatch(id) } }
             vm.consumeNotice(outcome)
         }
+        BackHandler(showingAccomplishments) { vm.closeAccomplishments() }
         BackHandler(state.selecting) { vm.cancelSelection() }
         BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
         ModalNavigationDrawer(drawerState = drawer, drawerContent = {
             ModalDrawerSheet {
                 LazyColumn(Modifier.fillMaxWidth()) {
                     item { Text(stringResource(R.string.lists), Modifier.padding(24.dp).semantics { heading() }, style = MaterialTheme.typography.headlineSmall) }
+                    if(state.snapshot?.settings?.accomplishments == true) {
+                        item("accomplishments") {
+                            NavigationDrawerItem(
+                                selected = showingAccomplishments,
+                                onClick = { vm.openAccomplishments(); scope.launch { drawer.close() } },
+                                label = { Text(stringResource(R.string.accomplishments)) },
+                                icon = { Icon(painterResource(R.drawable.ic_accomplishments), null) },
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                        }
+                    }
                     state.snapshot?.sidebar?.let { sidebar ->
                         (sidebar.fixed + sidebar.projects + sidebar.tags).forEach { entry ->
                             item("context-${entry.view}") {
                                 val isProject = entry.view is View.Project
                                 val isTag = entry.view is View.Tag
-                                val selected = state.view == entry.view && state.tab != Tab.Settings
+                                val selected = state.view == entry.view && state.tab != Tab.Settings && !showingAccomplishments
                                 NavigationDrawerItem(selected = selected,
                                     onClick = { vm.navigate(entry.view); scope.launch { drawer.close() } },
                                     label = { Text(contextText(entry), maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -146,13 +159,14 @@ private data class OrganizationEdit(val project: Boolean, val id: String?, val t
             NavigationSuiteScaffold(modifier = Modifier.appKeyboardShortcuts(keyboard), navigationSuiteItems = {
                 Tab.entries.forEach { tab ->
                     val label = when(tab) { Tab.Today -> R.string.today; Tab.Upcoming -> R.string.upcoming; Tab.Search -> R.string.search; Tab.Settings -> R.string.settings }
-                    item(selected = state.tab == tab, onClick = { vm.tab(tab) }, label = { AdaptiveNavigationLabel(stringResource(label)) },
+                    item(selected = state.tab == tab && !showingAccomplishments, onClick = { vm.tab(tab) }, label = { AdaptiveNavigationLabel(stringResource(label)) },
                         icon = { Icon(when(tab) { Tab.Today -> Icons.Default.CheckCircle; Tab.Upcoming -> Icons.Default.DateRange; Tab.Search -> Icons.Default.Search; Tab.Settings -> Icons.Default.Settings }, null) })
                 }
             }) {
                 Scaffold(topBar = {
                     TopAppBar(expandedHeight = adaptiveTopAppBarHeight(), title = { AdaptiveTopAppBarTitle(when {
                         state.selecting -> pluralStringResource(R.plurals.task_selection_count, state.selected.size, state.selected.size)
+                        showingAccomplishments -> stringResource(R.string.accomplishments)
                         state.tab == Tab.Settings -> stringResource(R.string.settings)
                         state.snapshot != null -> titleText(state.snapshot!!.listing.title)
                         else -> stringResource(R.string.app_name)
@@ -163,11 +177,11 @@ private data class OrganizationEdit(val project: Boolean, val id: String?, val t
                     }, actions = {
                         if(state.tab != Tab.Settings) {
                             IconButton(vm::refresh, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), enabled = !state.loading) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
-                            IconButton({ options = true }, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) { Icon(Icons.Default.MoreVert, stringResource(R.string.options)) }
+                            if(!showingAccomplishments) IconButton({ options = true }, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) { Icon(Icons.Default.MoreVert, stringResource(R.string.options)) }
                         }
                     })
                 }, snackbarHost = { SnackbarHost(snackbar) }, floatingActionButton = {
-                    if(state.tab != Tab.Settings && state.view != View.Archive && !state.selecting) FloatingActionButton(onClick = { vm.newTask() }) {
+                    if(state.tab != Tab.Settings && state.view != View.Archive && !state.selecting && !showingAccomplishments) FloatingActionButton(onClick = { vm.newTask() }) {
                         Icon(Icons.Default.Add, stringResource(R.string.add_task))
                     }
                 }, bottomBar = {
@@ -195,7 +209,9 @@ private data class OrganizationEdit(val project: Boolean, val id: String?, val t
                             }
                         }
                         if(state.tab == Tab.Settings) SettingsScreen(state, vm)
-                        else {
+                        else if(showingAccomplishments) {
+                            AccomplishmentsScreen(state.accomplishmentsRevision, vm.repository::accomplishments, Modifier.weight(1f))
+                        } else {
                             if(state.view == View.Search) OutlinedTextField(state.query, vm::search, label = { Text(stringResource(R.string.search)) },
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(searchFocus)
                                     .onFocusChanged { searchingWithKeyboard = it.isFocused }, singleLine = true,

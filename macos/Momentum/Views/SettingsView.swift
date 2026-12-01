@@ -119,6 +119,7 @@ private struct GeneralSettings: SwiftUI.View {
     @Environment(AppState.self) private var state
     @AppStorage(PrefKey.showDayPeriodTasksInToday) private var showDayPeriods = true
     @AppStorage(PrefKey.dynamicEmptyMessages) private var dynamicMessages = true
+    @AppStorage(PrefKey.accomplishmentsEnabled) private var accomplishments = false
     @AppStorage(PrefKey.autoArchive) private var autoArchive = false
     @AppStorage(PrefKey.colorfulLabels) private var colorful = true
     @AppStorage(PrefKey.runInBackground) private var background = false
@@ -228,6 +229,14 @@ private struct GeneralSettings: SwiftUI.View {
                 Toggle(String(localized: "Archive completed tasks immediately"), isOn: $autoArchive).settingsTarget("tasks.archive")
                 Text(String(localized: "A task you complete goes straight to the archive. Undo brings it back."))
                     .appFont(.caption).foregroundStyle(.secondary)
+                Toggle(isOn: $accomplishments) {
+                    VStack(alignment: .leading) {
+                        Text(AccomplishmentsView.title)
+                        Text(AccomplishmentsView.preferenceDescription).foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("settings-accomplishments")
+                .settingsTarget("tasks.accomplishments")
                 Toggle("Dynamic empty-state messages", isOn: $dynamicMessages).settingsTarget("tasks.dynamic-messages")
             }
             }

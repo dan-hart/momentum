@@ -18,6 +18,19 @@ import Testing
         return (d, name)
     }
 
+    @MainActor @Test func accomplishmentsOptInDefaultsOffAndStaysDeviceLocal() throws {
+        let (defaults, name) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = Preferences(defaults)
+        #expect(!preferences.accomplishmentsEnabled)
+        defaults.set(true, forKey: PrefKey.accomplishmentsEnabled)
+        #expect(Preferences(UserDefaults(suiteName: name)!).accomplishmentsEnabled)
+        let portable = try PortableAppSettings.encode(defaults)
+        #expect(!portable.contains(PrefKey.accomplishmentsEnabled))
+        Preferences.restoreDefaults(defaults)
+        #expect(!preferences.accomplishmentsEnabled)
+    }
+
     @Test func optimizedConsentStaysWithItsAccountAndFolderAndCannotBeClearedByLegacyCliConfig() throws {
         let (d, name) = freshDefaults()
         defer { d.removePersistentDomain(forName: name) }

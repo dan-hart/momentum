@@ -4071,3 +4071,112 @@ fn queued_server_replace_can_be_cancelled_before_worker_admission() {
         std::fs::remove_dir_all(directory).unwrap();
     });
 }
+
+#[test]
+fn accomplishments_is_opt_in_and_drills_into_archived_completions() {
+    on_gtk(|| {
+        reset_settings();
+        let (win, _dir) = empty_window();
+        let prefs = crate::prefs::MomentumPrefs::default();
+        let path = |name: &str| {
+            descendants(win.upcast_ref())
+                .into_iter()
+                .find(|widget| widget.widget_name().as_str() == name)
+        };
+        assert!(!prefs.imp().accomplishments_row.is_active());
+        assert!(path("accomplishments-destination").is_none());
+        assert!(path("accomplishments-page").is_none());
+
+        let engine = win.engine();
+        engine.add_task_for_today("Accomplishment fixture".into());
+        let id = id_of(&win, "Accomplishment fixture");
+        assert!(engine.toggle_done(id).changed);
+        assert!(engine.archive_done().changed);
+
+        prefs.imp().accomplishments_row.set_active(true);
+        let row = path("accomplishments-destination")
+            .expect("opted-in destination")
+            .downcast::<gtk::ListBoxRow>()
+            .unwrap();
+        win.imp().sidebar_list.select_row(Some(&row));
+        pump();
+        assert_eq!(win.imp().content_page.title().as_str(), "Accomplishments");
+        assert!(!shown(&*win.imp().add_clamp));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while path("accomplishments-bar-with-completions").is_none() && std::time::Instant::now() < until {
+            pump();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(path("accomplishments-period-year").is_some());
+        let bar = descendants(win.upcast_ref())
+            .into_iter()
+            .find_map(|widget| {
+                let bar = widget.downcast::<gtk::ToggleButton>().ok()?;
+                (bar.widget_name() == "accomplishments-bar-with-completions").then_some(bar)
+            })
+            .expect("today's completed bucket");
+        bar.emit_clicked();
+        assert!(descendants(win.upcast_ref()).iter().any(|widget| {
+            widget
+                .downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == "Accomplishment fixture")
+        }));
+
+        let widget = path("accomplishments-page").unwrap();
+        let by_project = descendants(&widget)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::ToggleButton>().ok())
+            .find(|toggle| toggle.label().as_deref() == Some("By project"))
+            .expect("project chart mode");
+        by_project.set_active(true);
+        let inbox = descendants(&widget)
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::ToggleButton>().ok())
+            .find(|toggle| {
+                descendants(toggle.upcast_ref()).iter().any(|widget| {
+                    widget
+                        .downcast_ref::<gtk::Label>()
+                        .is_some_and(|label| label.text() == "Inbox")
+                })
+            })
+            .expect("Inbox project legend");
+        inbox.emit_clicked();
+        assert!(descendants(&widget).iter().any(|widget| {
+            widget
+                .downcast_ref::<gtk::Label>()
+                .is_some_and(|label| label.text() == "Inbox · 1 task completed")
+        }));
+
+        let celebrate = path("accomplishments-celebrate")
+            .unwrap()
+            .downcast::<gtk::Button>()
+            .unwrap();
+        let parade = path("accomplishments-parade").unwrap();
+        assert!(!shown(&parade), "nothing should play automatically");
+        let toolkit = gtk::Settings::default().unwrap();
+        let animations = toolkit.is_gtk_enable_animations();
+        toolkit.set_gtk_enable_animations(false);
+        celebrate.emit_clicked();
+        let static_celebration_shown = shown(&parade);
+        toolkit.set_gtk_enable_animations(animations);
+        assert!(
+            static_celebration_shown,
+            "explicit celebration has a reduced-motion equivalent"
+        );
+
+        path("accomplishments-period-all-time")
+            .unwrap()
+            .downcast::<gtk::ToggleButton>()
+            .unwrap()
+            .set_active(true);
+        assert_eq!(win.imp().content_page.title().as_str(), "Accomplishments");
+
+        prefs.imp().accomplishments_row.set_active(false);
+        pump();
+        assert!(path("accomplishments-destination").is_none());
+        assert!(path("accomplishments-page").is_none());
+        assert_eq!(win.imp().content_page.title().as_str(), "Today");
+        assert!(shown(&*win.imp().add_clamp));
+        reset_settings();
+    });
+}

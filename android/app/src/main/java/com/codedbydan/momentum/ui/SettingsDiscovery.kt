@@ -18,6 +18,7 @@ internal val settingsLabels = linkedMapOf(
     "tasks.grouping" to R.string.group, "tasks.sort" to R.string.sort, "tasks.sort-direction" to R.string.ascending,
     "tasks.upcoming" to R.string.days_ahead, "tasks.day-period-visibility" to R.string.show_day_period_tasks_in_today,
     "tasks.archive" to R.string.auto_archive, "tasks.dynamic-messages" to R.string.dynamic_empty_messages,
+    "tasks.accomplishments" to R.string.accomplishments,
     "appearance.theme" to R.string.appearance, "appearance.accent" to R.string.accent_color,
     "appearance.colors" to R.string.colorful_labels, "appearance.compact" to R.string.compact,
     "appearance.font" to R.string.font, "appearance.content-size" to R.string.content_text_size,
@@ -55,6 +56,7 @@ internal val settingsCategoryDescriptions = mapOf("tasks" to R.string.settings_t
         SettingsEntry(it.id, resources.getString(settingsCategoryLabels.getValue(it.category)),
             resources.getString(settingsLabels.getValue(it.id)), when(it.id) {
                 "sounds.enabled", "sounds.selection", "sounds.volume" -> resources.getString(R.string.completion_sound_hint)
+                "tasks.accomplishments" -> resources.getString(R.string.accomplishments_settings_hint)
                 "integrations.system-search" -> resources.getString(R.string.system_search_hint)
                 "notifications.permission", "notifications.reminders" -> resources.getString(R.string.notification_hint)
                 "data.tasks-import", "data.settings-import", "data.settings-export" -> resources.getString(R.string.app_settings_scope)
