@@ -323,28 +323,27 @@ changes and saved connections. Details in
 
 ## The `mo` command line
 
-`mo` works on Linux and macOS and reads the same data as the app. On Linux, while the app
-is running, changes are handed to it over D-Bus so nothing is written behind its back.
-`mo open` is Linux-only; on macOS, use the Momentum **Open Task** Shortcut instead.
+Use `mo` on Linux or macOS to manage tasks in the same profile as the desktop
+app. Local commands work with the app running or closed.
 
 ```sh
-brew install dan-hart/tap/momentum-cli   # or: cargo install --path crates/mo, or flatpak run --command=mo io.github.dan_hart.Momentum …
+brew install dan-hart/tap/momentum-cli
 
-mo add "Call the bank #admin 15m" --today
-mo add "Prep slides" --project Work --tomorrow
-mo today            mo tonight            mo upcoming --days 14
-mo list Work        mo list "#admin"       mo search bank
-mo done bank        mo plan slides         mo rm 01a0835a
-mo open bank
-mo projects         mo tags               mo sync
-mo config --server https://cloud.example.com --user dan --folder momentum --password
+mo add "Call the bank #admin 15m" --today --notes "Ask about the fee"
+mo list '#admin'
+mo search bank --json
+mo notes show "Call the bank"
+mo notes set "Call the bank" --file agenda.md
+mo notes edit "Call the bank"
+mo notes clear "Call the bank"
+mo done "Call the bank"
 ```
 
-Add `--json` for machine-readable output. Set `MO_DATA_DIR` to point at another store.
-For safety, Linux `mo open` accepts only the exact stable or Devel Flatpak store path;
-it refuses custom data directories because they cannot be mapped to one app instance.
-See [Linux automation](docs/LINUX-AUTOMATION.md) for exact task opening, JSON contracts,
-offline/live-app safety rules, native entry points, and their regression-test audit.
+Run `mo --help`, `mo add --help`, or `mo notes set --help` for examples in
+your terminal. The [CLI reference](docs/CLI.md) covers installation, every
+command, disposable profiles, note pipelines, JSON scripting and syncing.
+See [Linux automation](docs/LINUX-AUTOMATION.md) for desktop actions and
+[macOS automation](docs/MACOS-AUTOMATION.md) for Shortcuts.
 
 ## Desktop keyboard shortcuts
 

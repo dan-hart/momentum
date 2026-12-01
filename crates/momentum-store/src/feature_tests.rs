@@ -256,3 +256,19 @@ fn batch_persists_ordered_actions_and_clock_as_one_complete_image() {
     assert_eq!(reopened.pending[0].op.v[&reopened.meta.client_id], 1);
     assert_eq!(reopened.pending[1].op.v[&reopened.meta.client_id], 2);
 }
+
+#[test]
+fn a_stale_writer_cannot_replace_another_writers_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = Store::load(dir.path().into());
+    first.save().unwrap();
+    let mut stale = Store::load(dir.path().into());
+    let mut next = Store::load(dir.path().into());
+    next.meta.last_nextcloud_ms = 42;
+    next.save().unwrap();
+    stale.meta.last_nearby_ms = 100;
+    assert_eq!(stale.save().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    let actual = Store::load(dir.path().into());
+    assert_eq!(actual.meta.last_nextcloud_ms, 42);
+    assert_eq!(actual.meta.last_nearby_ms, 0);
+}

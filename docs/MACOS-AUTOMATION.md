@@ -60,3 +60,12 @@ The `shortcuts run` command-line invocation did not return during the test and w
 cancelled; the Shortcuts.app executions above succeeded. Existing old development
 copies with the former bundle ID can expose an additional old Create Task action.
 Overall MVP acceptance still requires the outstanding handoff checks.
+
+
+## Task notes from the terminal
+
+`mo notes show`, `set`, `edit`, and `clear` work on a standalone store or
+through the running Momentum app's same-profile socket. Use the same
+`MOMENTUM_DATA_DIR` for the app and `MO_DATA_DIR` (or `--data-dir`) for `mo`
+when testing another profile. See [Task notes in the CLI reference](CLI.md#task-notes)
+for selectors, editor options and JSON output.

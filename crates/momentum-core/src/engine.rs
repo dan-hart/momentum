@@ -2463,7 +2463,7 @@ impl Engine {
                 return false;
             }
         };
-        if on_disk.pending.len() != g.store.pending.len() || on_disk.meta.vector_clock != g.store.meta.vector_clock {
+        if !on_disk.same_disk_version(&g.store) {
             g.store = on_disk;
             g.invalidate();
             return true;
@@ -2502,6 +2502,99 @@ impl Engine {
         match serde_json::from_str::<Action>(&action_json) {
             Ok(a) => self.try_edit(|g| g.dispatch(a)).is_ok(),
             Err(_) => false,
+        }
+    }
+}
+
+impl Engine {
+    /// Resolve and apply a CLI notes request on the store owner.
+    pub fn cli_notes(&self, request: crate::ipc::NotesRequest) -> Result<crate::ipc::NotesResponse, CoreError> {
+        use crate::ipc::{NotesChange, NotesResponse};
+
+        if matches!(request.change, NotesChange::Show) {
+            let owner = self.lock();
+            let task = cli_notes_task(&owner.store, &request.selector)?;
+            return Ok(NotesResponse::Shown {
+                archived: !owner.store.state.task.entities.contains_key(&task.id),
+                task_id: task.id,
+                notes: task.notes.filter(|text| !text.is_empty()),
+            });
+        }
+        self.try_edit_checked(|owner| {
+            let task = if matches!(request.change, NotesChange::Edit { .. }) {
+                owner
+                    .task(&request.selector)
+                    .ok_or_else(|| cli_notes_error("the edited task was removed or archived".into()))?
+            } else {
+                cli_notes_task(&owner.store, &request.selector)?
+            };
+            if !owner.store.state.task.entities.contains_key(&task.id) {
+                return Err(cli_notes_error("archived task notes are read-only".into()));
+            }
+            let existing = task.notes.filter(|text| !text.is_empty());
+            let replacement = match request.change {
+                NotesChange::Set { notes } if !notes.is_empty() => Some(notes),
+                NotesChange::Set { .. } => return Err(cli_notes_error("use 'mo notes clear' to remove notes".into())),
+                NotesChange::Clear => None,
+                NotesChange::Edit { previous, notes } => {
+                    if previous != existing {
+                        return Err(cli_notes_error("task notes changed while editing".into()));
+                    }
+                    notes.filter(|text| !text.is_empty())
+                }
+                NotesChange::Show => unreachable!(),
+            };
+            if replacement
+                .as_ref()
+                .is_some_and(|text| text.len() > crate::ipc::MAX_NOTE_BYTES)
+            {
+                return Err(cli_notes_error("notes exceed the 1 MiB input limit".into()));
+            }
+            if existing == replacement {
+                return Ok(NotesResponse::Unchanged { task_id: task.id });
+            }
+            // The native editor uses an empty string for cleared notes.
+            owner.update_task(
+                &task.id,
+                Map::from_iter([("notes".into(), json!(replacement.unwrap_or_default()))]),
+            );
+            Ok(NotesResponse::Changed { task_id: task.id })
+        })
+    }
+}
+
+fn cli_notes_error(message: String) -> CoreError {
+    CoreError::Invalid { message }
+}
+
+fn cli_notes_task(store: &Store, selector: &str) -> Result<Task, CoreError> {
+    if selector.trim().is_empty() {
+        return Err(cli_notes_error("a task id or title fragment is required".into()));
+    }
+    if let Some(task) = store.state.task.entities.get(selector) {
+        return Ok(task.clone());
+    }
+    let archived = listing::archived_tasks(store);
+    if let Some(task) = archived.iter().find(|task| task.id == selector) {
+        return Ok(task.clone());
+    }
+    let tasks = || store.state.task.iter().chain(archived.iter());
+    let mut matches: Vec<_> = tasks().filter(|task| task.id.starts_with(selector)).collect();
+    if matches.is_empty() {
+        let query = selector.to_lowercase();
+        matches = tasks()
+            .filter(|task| task.title.to_lowercase().contains(&query))
+            .collect();
+    }
+    match matches.as_slice() {
+        [task] => Ok((*task).clone()),
+        [] => Err(cli_notes_error("no matching task".into())),
+        _ => {
+            let ids: Vec<_> = matches.iter().map(|task| task.id.as_str()).collect();
+            Err(cli_notes_error(format!(
+                "multiple tasks match; use an exact ID: {}",
+                ids.join(", ")
+            )))
         }
     }
 }
@@ -2792,7 +2885,7 @@ impl Engine {
                 snapshot.meta.last_nearby_ms = g.store.meta.last_nearby_ms;
                 snapshot.meta.p2p_bootstrapped = g.store.meta.p2p_bootstrapped;
                 snapshot.meta.last_nextcloud_ms = now_ms();
-                snapshot.save()?;
+                snapshot.save_rebased_on(&g.store)?;
                 g.store = snapshot;
                 g.invalidate();
                 g.spawn_repeats();

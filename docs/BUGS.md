@@ -4,6 +4,22 @@
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-197 — Stale store writer can overwrite another process's commit
+
+- Severity: high, because a stale writer can discard unsynced changes.
+- Scope: confirmed against the desktop store used by `mo` and Momentum on macOS.
+  The same Rust path exists on Linux and mobile. The CLI/app concurrency case
+  applies to Linux and macOS.
+- Reproduction: load two writers for the same profile, save from the second,
+  then save from the first. The first writer previously replaced the newer
+  snapshot, pending queue and metadata. The directory lock serialized individual
+  reads and writes while allowing a stale candidate to reach the commit.
+- The store now checks its expected disk image under the same lock as the
+  commit. A stale writer gets an error and the newer image survives. Sync can
+  commit against the current owner after replaying its known concurrent edits.
+  Regression coverage includes stale writers and recovery after a failed save.
+  See F-086 and the 2026-12-01 handoff in PROGRESS.
+
 ## B-196 — Mac TestFlight installer contains owner-only files
 
 - App Store Connect rejected macOS 0.5.0 (502) with error 90255. The exported

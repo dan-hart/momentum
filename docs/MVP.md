@@ -434,7 +434,7 @@ Open, New Task Here…, Edit…, Delete Project… (not Inbox). Tag: Open, Edit�
   moves, tag and project drops, bulk actions and reorders are all on the stack; with
   auto-archive on, a completion's undo is the restore of the archived task.
 - **`mo` CLI** (Linux and macOS, `crates/mo`): add / today / tonight / upcoming / list /
-  search / done / undone / plan / rm / projects / tags / sync / config, `--json` on every
+  search / done / undone / plan / rm / notes / projects / tags / sync / config, `--json` on every
   listing. `undone` and `rm` also match completed tasks; a missing session bus means "no
   app running", never an error. Uses the
   app's data directory (Flatpak release, then Devel, then the platform data dir; `MO_DATA_DIR`
@@ -442,6 +442,10 @@ Open, New Task Here…, Edit…, Delete Project… (not Inbox). Tag: Open, Edit�
   `org.gtk.Actions.Activate("cli")` on the app's bus name; otherwise `mo` writes the store
   directly and the app reloads on file change. Sync from `mo` reads the Flatpak app's
   GSettings keyfile for server/user/folder and the system keychain for passwords.
+  `mo notes show|set|edit|clear` uses the checked engine for task notes. It addresses
+  current tasks, completed tasks and subtasks. Archived task notes can be read.
+  See [CLI reference](CLI.md#task-notes) for selectors, input and
+  running-app behavior.
   Linux additionally provides `mo open TASK`, which resolves one current task and asks
   the exact stable or Devel GApplication profile to reveal it without writing the store;
   custom data directories are refused because they cannot map safely to one registered

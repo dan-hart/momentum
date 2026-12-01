@@ -1,5 +1,37 @@
 # Momentum progress and handoff
 
+## 2026-12-01 — CLI task notes
+
+- F-086 extends F-006/F-030 on `task/0.5.0` from base `884fa98`. Linux and macOS
+  now expose task-note read, replace, edit and clear through the same checked
+  engine. A running desktop app acknowledges the socket request only after
+  persistence. A closed app uses the same notes operation on the selected store.
+- B-197 guards task, queue and metadata commits against stale writers and preserves
+  same-owner concurrent notes when Nextcloud commits. Touched the shared Rust
+  store, engine, CLI and macOS integration tests. No mobile command distribution.
+- Verification on 2026-12-01, dirty worktree based on `884fa98`: the all-features
+  Rust workspace gate excluding GTK passed 498 tests with five existing opt-in
+  skips. A separate loopback Nextcloud test uploaded one offline note update and
+  read the exact text from a second profile. A macOS pseudoterminal checked editor
+  save, no-op, failure, clear and draft recovery on a concurrent edit.
+- Linux: the native GTK binary ran on a private Broadway display in an ARM64 VM.
+  A live CLI update was acknowledged and read back exactly. After the process
+  exited, the CLI read and cleared the same note and the profile contained four
+  expected queued operations. The Linux headless workspace gate passed 647 tests,
+  including 145 GTK tests and 36 black-box CLI tests, with seven opt-in skips.
+- macOS: the unsigned Xcode app build and all 280 MomentumKit tests passed.
+  The focused test also passed with the exact bundled CLI and covered a desktop
+  socket update, a refreshed native row, native-to-CLI readback and standalone
+  clear. The packaged GUI was not launched on the shared Mac. iOS bindings
+  compiled and mobile interaction was not part of this CLI check.
+- The [CLI reference](CLI.md) documents all current commands, profile selection,
+  notes, JSON scripting and sync. Every command and notes subcommand has examples
+  in `--help`. The help regression and the disposable walkthrough were run
+  against the rebuilt CLI.
+- The remaining CLI parity milestones are tracked in the
+  [implementation plan](superpowers/plans/2026-12-01-mo-cli-parity.md).
+
+
 ## 2026-12-01 — Mac TestFlight installer permissions (F-083, B-196)
 
 - The macOS TestFlight workflow now archives and exports with umask 022

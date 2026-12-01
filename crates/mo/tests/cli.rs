@@ -224,9 +224,38 @@ fn help_lists_every_command() {
     let text = mo.ok(&["--help"]);
     for cmd in [
         "add", "today", "morning", "tonight", "upcoming", "list", "search", "done", "undone", "plan", "rm", "projects",
-        "tags", "sync", "config", "open",
+        "tags", "sync", "config", "open", "notes",
     ] {
         assert!(text.contains(cmd), "help lacks {cmd}");
+    }
+    assert!(!mo.dir.path().join("state.json").exists());
+}
+
+#[test]
+fn help_has_examples_for_each_command_and_explains_notes_input() {
+    let mo = Mo::new();
+    for command in [
+        "add", "today", "morning", "tonight", "upcoming", "list", "search", "done", "undone", "plan", "rm", "projects",
+        "tags", "sync", "config", "open", "notes",
+    ] {
+        let help = mo.ok(&[command, "--help"]);
+        assert!(help.contains("Examples"), "missing examples for {command}");
+        assert!(
+            help.contains(&format!("mo {command}")),
+            "missing invocation for {command}"
+        );
+    }
+    for command in ["show", "set", "edit", "clear"] {
+        let help = mo.ok(&["notes", command, "--help"]);
+        assert!(help.contains("Examples"), "missing notes examples for {command}");
+        assert!(
+            help.contains(&format!("mo notes {command}")),
+            "missing notes invocation for {command}"
+        );
+    }
+    let set = mo.ok(&["notes", "set", "--help"]);
+    for detail in ["--text", "--file", "--stdin", "1 MiB"] {
+        assert!(set.contains(detail), "missing note input guidance for {detail}");
     }
     assert!(!mo.dir.path().join("state.json").exists());
 }
@@ -820,4 +849,185 @@ fn unreadable_recovery_record_returns_a_normal_json_error_and_preserves_data() {
     let error: serde_json::Value = serde_json::from_str(&output).expect("structured CLI error, not a panic");
     assert!(error["error"].is_string());
     assert_eq!(std::fs::read(mo.dir.path().join("state.json")).unwrap(), before);
+}
+
+#[test]
+fn notes_round_trip_and_only_change_the_notes_field() {
+    let mo = Mo::new();
+    let added = mo.json(&["add", "Prepare", "--notes", "original", "--due", "2030-01-02"]);
+    let id = added[0]["id"].as_str().unwrap();
+    let before = mo.json(&["list"]);
+    assert_eq!(mo.ok(&["notes", "show", id]), "original");
+    let path = mo.dir.path().join("notes.txt");
+    let notes = "  Gespräch\n\nFin 📎\n";
+    std::fs::write(&path, notes).unwrap();
+    let source = path.to_str().unwrap();
+    assert_eq!(mo.json(&["notes", "set", id, "--file", source])["status"], "changed");
+    assert_eq!(mo.json(&["notes", "set", id, "--file", source])["status"], "unchanged");
+    assert_eq!(mo.ok(&["notes", "show", id]), notes);
+    let updated = mo.json(&["list"]);
+    let mut expected = before[0].clone();
+    expected["notes"] = notes.into();
+    expected["modified"] = updated[0]["modified"].clone();
+    assert_eq!(updated[0], expected);
+    assert_eq!(mo.json(&["notes", "clear", id])["status"], "changed");
+    assert!(mo.json(&["notes", "show", id])["notes"].is_null());
+    assert_eq!(mo.json(&["notes", "clear", id])["status"], "unchanged");
+    let store = momentum_store::Store::load(mo.dir.path().into());
+    assert_eq!(store.pending.len(), 3);
+}
+
+#[cfg(unix)]
+#[test]
+fn notes_use_the_running_desktop_engine_and_read_back_its_changes() {
+    use momentum_core::{ipc::CliDelegate, Engine};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    #[derive(Default)]
+    struct Delegate(AtomicUsize);
+    impl CliDelegate for Delegate {
+        fn store_changed(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+        fn sync_requested(&self) {}
+    }
+
+    let mo = Mo::new();
+    let added = mo.json(&["add", "Live", "--notes", "before"]);
+    let id = added[0]["id"].as_str().unwrap();
+    let engine = Engine::open(mo.dir.path().to_string_lossy().into());
+    let delegate = Arc::new(Delegate::default());
+    engine.clone().serve_cli(delegate.clone()).unwrap();
+    assert_eq!(
+        mo.json(&["notes", "set", id, "--text", "over the socket"])["status"],
+        "changed"
+    );
+    assert_eq!(engine.task_detail(id.into()).unwrap().notes, "over the socket");
+    assert_eq!(delegate.0.load(Ordering::SeqCst), 1);
+    let mut draft = momentum_core::TaskDraft {
+        title: "Live".into(),
+        project_id: String::new(),
+        due_day: None,
+        time: None,
+        reminder_minutes_before: None,
+        estimate_ms: 0.0,
+        notes: String::new(),
+        tag_ids: vec![],
+        new_tags: vec![],
+    };
+    draft.notes = "in the desktop engine".into();
+    assert!(engine.save_task(id.into(), draft).changed);
+    assert_eq!(mo.ok(&["notes", "show", id]), "in the desktop engine");
+    let conflict = momentum_core::ipc::forward_notes(
+        mo.dir.path(),
+        &momentum_core::ipc::NotesRequest {
+            selector: id.into(),
+            change: momentum_core::ipc::NotesChange::Edit {
+                previous: Some("over the socket".into()),
+                notes: Some("stale editor contents".into()),
+            },
+        },
+    );
+    assert!(conflict.unwrap_err().contains("notes changed while editing"));
+    assert_eq!(mo.ok(&["notes", "show", id]), "in the desktop engine");
+    engine.stop_cli_server();
+    assert_eq!(mo.json(&["notes", "clear", id])["status"], "changed");
+    assert_eq!(momentum_store::Store::load(mo.dir.path().into()).pending.len(), 4);
+}
+
+#[test]
+fn notes_read_stdin_validate_input_and_reach_completed_tasks() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mo = Mo::new();
+    let added = mo.json(&["add", "Prepare complete"]);
+    let id = added[0]["id"].as_str().unwrap();
+    mo.ok(&["done", id]);
+    let mut process = Command::new(env!("CARGO_BIN_EXE_mo"))
+        .args(["notes", "set", "prepare COMPLETE", "--stdin"])
+        .env("MO_DATA_DIR", mo.dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all("Second line\nGrüße\n".as_bytes())
+        .unwrap();
+    let output = process.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(mo.ok(&["notes", "show", id]), "Second line\nGrüße\n");
+    let pending = mo.dir.path().join("pending.json");
+    let before = std::fs::read(&pending).unwrap();
+    let invalid_path = mo.dir.path().join("invalid.txt");
+    std::fs::write(&invalid_path, [0xff]).unwrap();
+    for args in [
+        vec!["notes", "set", id],
+        vec!["notes", "set", id, "--text", "replace", "--stdin"],
+        vec!["notes", "set", id, "--text", ""],
+        vec!["notes", "set", id, "--file", invalid_path.to_str().unwrap()],
+        vec!["notes", "clear", "missing"],
+        vec!["notes", "edit", id],
+    ] {
+        assert!(!mo.run(&args).0, "{args:?}");
+    }
+    assert_eq!(std::fs::read(pending).unwrap(), before);
+}
+
+#[test]
+fn notes_handle_subtasks_ambiguity_and_read_only_archives() {
+    use momentum_core::Engine;
+
+    let mo = Mo::new();
+    let engine = Engine::open(mo.dir.path().to_string_lossy().into_owned());
+    engine.add_task_for_today("Parent".into());
+    let parent = engine.last_added_id().unwrap();
+    engine.add_subtask(parent.clone(), "Parent follow-up".into());
+    let child = engine.task_detail(parent.clone()).unwrap().sub_tasks[0].id.clone();
+    assert!(!mo.run(&["notes", "clear", "parent"]).0);
+    assert_eq!(
+        mo.json(&["notes", "set", &child, "--text", "Child line"])["task_id"],
+        child
+    );
+    assert!(engine.reload_from_disk());
+    engine.set_done(parent, true);
+    engine.archive_done();
+    assert_eq!(mo.ok(&["notes", "show", &child]), "Child line");
+    assert!(mo.json(&["notes", "show", &child])["archived"].as_bool().unwrap());
+    let before = mo.state();
+    let (success, output) = mo.run(&["notes", "clear", &child]);
+    assert!(!success);
+    assert!(output.contains("read-only"));
+    assert_eq!(mo.state(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn notes_never_replay_an_unacknowledged_live_write() {
+    use momentum_core::ipc::socket_path;
+    use std::io::BufRead;
+    use std::os::unix::net::UnixListener;
+
+    let mo = Mo::new();
+    mo.ok(&["add", "Document", "--notes", "original"]);
+    let before = mo.state();
+    let listener = UnixListener::bind(socket_path(mo.dir.path())).unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(stream).read_line(&mut line).unwrap();
+        assert!(line.contains("notes_v1"));
+        // Deliberately disconnect before acknowledgement.
+    });
+    let (success, output) = mo.run(&["notes", "set", "Document", "--text", "unsafe replay"]);
+    assert!(!success);
+    assert!(output.contains("without acknowledging"));
+    server.join().unwrap();
+    assert_eq!(mo.state(), before);
 }

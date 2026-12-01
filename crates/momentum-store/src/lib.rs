@@ -5,7 +5,17 @@ mod durability;
 use momentum_model::AppData;
 use momentum_oplog::{apply, merge_clocks, Action, Op, VectorClock};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+#[derive(Debug)]
+struct CommitVersion(Mutex<durability::Version>);
+
+impl Clone for CommitVersion {
+    fn clone(&self) -> Self {
+        Self(Mutex::new(*self.0.lock().unwrap()))
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pending {
@@ -48,12 +58,13 @@ pub struct Meta {
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
+    version: CommitVersion,
     pub state: AppData,
     pub pending: Vec<Pending>,
     pub meta: Meta,
 }
 
-fn read<T: for<'a> Deserialize<'a>>(p: &PathBuf) -> std::io::Result<Option<T>> {
+fn read<T: for<'a> Deserialize<'a>>(p: &Path, fingerprint: &mut Option<u64>) -> std::io::Result<Option<T>> {
     let filename = p.file_name().and_then(|name| name.to_str()).unwrap_or("local data");
     let bytes = match std::fs::read(p) {
         Ok(bytes) => bytes,
@@ -62,6 +73,7 @@ fn read<T: for<'a> Deserialize<'a>>(p: &PathBuf) -> std::io::Result<Option<T>> {
     };
     // Decoder diagnostics can include private field values. Surface the file
     // requiring recovery while retaining its exact bytes for that recovery.
+    *fingerprint = Some(durability::Version::fingerprint(&bytes));
     serde_json::from_slice(&bytes).map(Some).map_err(|_| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -83,7 +95,8 @@ impl Store {
         let lock = durability::lock_dir(&dir)?;
         durability::recover(&dir)?;
         durability::cleanup(&dir);
-        let state = read(&dir.join("state.json"))?
+        let mut contents = [None; 3];
+        let state = read(&dir.join("state.json"), &mut contents[0])?
             .map(AppData::from_snapshot)
             .transpose()
             .map_err(|_| {
@@ -92,8 +105,8 @@ impl Store {
                     "state.json is incomplete; original data has been preserved",
                 )
             })?;
-        let pending: Vec<Pending> = read(&dir.join("pending.json"))?.unwrap_or_default();
-        let mut meta: Meta = read(&dir.join("meta.json"))?.unwrap_or_default();
+        let pending: Vec<Pending> = read(&dir.join("pending.json"), &mut contents[1])?.unwrap_or_default();
+        let mut meta: Meta = read(&dir.join("meta.json"), &mut contents[2])?.unwrap_or_default();
         // A settings-only first save writes identity metadata without a task
         // snapshot. Task history proves a missing snapshot is data loss instead.
         if state.is_none()
@@ -109,39 +122,80 @@ impl Store {
             ));
         }
         let state = state.unwrap_or_else(AppData::fresh);
+        let version = CommitVersion(Mutex::new(durability::Version::from_contents(&dir, contents)?));
         drop(lock);
         if meta.client_id.is_empty() {
             meta.client_id = format!("momentum_{}", &momentum_model::new_id()[24..]);
         } // random tail of a v7 uuid
         Ok(Self {
             dir,
+            version,
             state,
             pending,
             meta,
         })
     }
-    pub fn save(&self) -> std::io::Result<()> {
-        durability::save(
-            &self.dir,
-            [
-                serde_json::to_vec(&self.state)?,
-                serde_json::to_vec(&self.pending)?,
-                serde_json::to_vec(&self.meta)?,
-            ],
-        )
+    /// Commit only a candidate based on the current disk image. The file lock
+    /// covers the version check through journal retirement so another process
+    /// cannot commit between the two.
+    fn commit(
+        &self,
+        contents: Option<[Option<u64>; 3]>,
+        write: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        let mut version = self.version.0.lock().unwrap();
+        let _lock = durability::lock_dir(&self.dir)?;
+        durability::recover(&self.dir)?;
+        let before = durability::Version::read(&self.dir, Some(*version))?;
+        if !version.same_contents(before) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "Momentum data changed in another process; reload and retry",
+            ));
+        }
+        write(&self.dir)?;
+        *version = match contents {
+            Some(contents) => durability::Version::from_contents(&self.dir, contents)?,
+            None => durability::Version::read(&self.dir, Some(before))?,
+        };
+        Ok(())
     }
+
+    pub fn same_disk_version(&self, other: &Self) -> bool {
+        let version = *self.version.0.lock().unwrap();
+        version.same_contents(*other.version.0.lock().unwrap())
+    }
+
+    fn images(&self) -> std::io::Result<[Vec<u8>; 3]> {
+        Ok([
+            serde_json::to_vec(&self.state)?,
+            serde_json::to_vec(&self.pending)?,
+            serde_json::to_vec(&self.meta)?,
+        ])
+    }
+    fn commit_images(&self, write: impl FnOnce(&Path, [Vec<u8>; 3]) -> std::io::Result<()>) -> std::io::Result<()> {
+        let images = self.images()?;
+        let contents = images
+            .each_ref()
+            .map(|bytes| Some(durability::Version::fingerprint(bytes)));
+        self.commit(Some(contents), |dir| write(dir, images))
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        self.commit_images(durability::save)
+    }
+    /// Save a sync result after the caller has merged intervening changes
+    /// while holding the current owner. External commits still fail the disk check.
+    pub fn save_rebased_on(&mut self, owner: &Self) -> std::io::Result<()> {
+        debug_assert_eq!(self.dir, owner.dir);
+        self.version = owner.version.clone();
+        self.save()
+    }
+
     /// Commit private portable settings without changing the task or backup schema.
     /// The owner publishes both candidates only after this transaction succeeds.
     pub fn save_with_portable(&self, portable: &[u8]) -> std::io::Result<()> {
-        durability::save_with_portable(
-            &self.dir,
-            [
-                serde_json::to_vec(&self.state)?,
-                serde_json::to_vec(&self.pending)?,
-                serde_json::to_vec(&self.meta)?,
-            ],
-            portable,
-        )
+        self.commit_images(|dir, images| durability::save_with_portable(dir, images, portable))
     }
     /// Keep user-facing exports from overwriting live store and recovery files.
     pub fn protects_backup_destination(&self, path: &std::path::Path) -> std::io::Result<bool> {
@@ -170,39 +224,23 @@ impl Store {
     }
     /// Commit the replacement and its verified private recovery copy together.
     pub fn save_with_backup_recovery(&self, recovery: &[u8], portable: Option<&[u8]>) -> std::io::Result<()> {
-        durability::save_with_recovery(
-            &self.dir,
-            [
-                serde_json::to_vec(&self.state)?,
-                serde_json::to_vec(&self.pending)?,
-                serde_json::to_vec(&self.meta)?,
-            ],
-            recovery,
-            portable,
-        )
+        self.commit_images(|dir, images| durability::save_with_recovery(dir, images, recovery, portable))
     }
     /// Erase the private recovery copy in the same transaction as task data.
     pub fn save_without_backup_recovery(&self, portable: Option<&[u8]>) -> std::io::Result<()> {
-        durability::save_without_recovery(
-            &self.dir,
-            [
-                serde_json::to_vec(&self.state)?,
-                serde_json::to_vec(&self.pending)?,
-                serde_json::to_vec(&self.meta)?,
-            ],
-            portable,
-        )
+        self.commit_images(|dir, images| durability::save_without_recovery(dir, images, portable))
     }
     /// Durably replace only private settings under the same recovery/owner lock.
     pub fn save_portable(&self, portable: &[u8]) -> std::io::Result<()> {
-        durability::save_portable_only(&self.dir, portable, &self.meta)
+        self.commit(None, |dir| durability::save_portable_only(dir, portable, &self.meta))
     }
     /// An unchanged network poll changes only its success timestamp. Keep task and
     /// pending files intact, and publish the timestamp only after an atomic write.
     pub fn record_nextcloud_success(&mut self, timestamp: u64) -> std::io::Result<()> {
         let mut meta = self.meta.clone();
         meta.last_nextcloud_ms = timestamp;
-        durability::save_metadata(&self.dir, &serde_json::to_vec(&meta)?)?;
+        let bytes = serde_json::to_vec(&meta)?;
+        self.commit(None, |dir| durability::save_metadata(dir, &bytes))?;
         self.meta = meta;
         Ok(())
     }

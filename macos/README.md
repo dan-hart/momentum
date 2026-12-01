@@ -164,12 +164,10 @@ Put `~/.local/bin` on `PATH` if needed. For a development preview, pass that app
 actual path to the installer. Keep the app in that location; the link follows its
 updates. `MOMENTUM_CLI_BIN_DIR` selects another install directory.
 
-All commands are available on macOS: `add`, `today`, `morning`, `tonight`, `upcoming`,
-`list`, `search`, `done`, `undone`, `plan`, `rm`, `projects`, `tags`, `sync`, `config`.
-Use `mo --help` or `mo COMMAND --help`. `--json` works for queries, mutations, config
-and sync requests. Lists/add return arrays; mutations return `{status, task}`;
-config returns non-secret settings plus `data_dir`. A forwarded sync returns
-`{status: "requested"}`: this acknowledges scheduling, not remote completion.
+See the [CLI reference](../docs/CLI.md) for commands, notes and scripting examples.
+Run `mo --help` for the command list, or `mo notes set --help` for the
+file and stdin examples. For desktop reveal on macOS, use the **Open Task**
+Shortcut.
 
 Both apps default to `~/Library/Application Support/momentum`. CLI precedence is
 `--data-dir`, `MO_DATA_DIR`, `MOMENTUM_DATA_DIR`, then the platform default. Use

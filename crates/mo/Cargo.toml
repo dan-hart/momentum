@@ -22,12 +22,12 @@ serde_json.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "6"
 rpassword = "7"
+tempfile = "3"
 keyring = { version = "3", features = ["apple-native", "sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 [dev-dependencies]
-tempfile = "3"
 serde_json = "1"
 momentum-model = { path = "../momentum-model" }

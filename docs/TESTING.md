@@ -810,3 +810,14 @@ license text across GTK, the shared Apple package and Android resources. Swift
 and Android `NativeTypographyTest`/`TypographySettingsTest` cover native resolution,
 local selection, fallback, independent scales and reset. Font changes must retain
 OS text scaling; a build does not substitute for native rendering/accessibility QA.
+
+
+## CLI notes
+
+Run `cargo test -p mo --test cli notes_` with local Unix sockets allowed.
+The black-box tests cover isolated standalone and running-owner operations,
+exact text readback, invalid input, archived notes and persistence without replay.
+On macOS, run `macos/scripts/build-core.sh --debug`, then
+`MO_NOTES_TEST_BINARY="$PWD/target/debug/mo" swift test --package-path macos/Packages/MomentumKit --filter CliNotesTests`
+with a current `cargo build -p mo` binary. The test uses the real macOS app
+state and socket delegate over a disposable store, without launching a GUI.

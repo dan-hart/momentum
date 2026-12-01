@@ -4,7 +4,9 @@
 //!
 //! Reads the same data as the app. When the desktop app is running, changes are
 //! handed to its local socket (or Linux D-Bus); otherwise `mo` applies
-//! them to the store directly. Queries always read the store.
+//! them to the store directly. Notes can also be read through the live app.
+mod notes;
+
 use clap::{Parser, Subcommand};
 use momentum_model::*;
 use momentum_oplog::Action;
@@ -15,13 +17,34 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
-#[command(name = "mo", version, about = "Momentum from the terminal", long_about = None)]
+#[command(
+    name = "mo",
+    version,
+    about = "Manage Momentum tasks on Linux and macOS",
+    long_about = "Manage Momentum tasks on Linux and macOS. Local task commands work with the desktop app running or closed. Use --data-dir to try commands in a separate profile.",
+    after_help = r##"Examples
+  mo add "Call the bank #admin 15m" --today
+  mo list "#admin"
+  mo search "call" "bank" --json
+  mo notes set "Call the bank" --file agenda.md
+  mo notes show "Call the bank"
+  mo --data-dir ./scratch-store add "Try Momentum"
+
+Use 'mo help COMMAND' or 'mo COMMAND --help' for command details.
+Use 'mo notes set --help' for note input and pipeline examples."##
+)]
 struct Cli {
-    /// Machine-readable JSON output
+    /// Print machine-readable JSON instead of the human-readable result
     #[arg(long, global = true)]
     json: bool,
-    /// Data directory (default: the desktop app's, else the platform data dir)
-    #[arg(long, global = true, env = "MO_DATA_DIR")]
+    /// Select a Momentum data directory
+    #[arg(
+        long,
+        global = true,
+        env = "MO_DATA_DIR",
+        value_name = "DIR",
+        long_help = "Select a Momentum data directory. Precedence is --data-dir, MO_DATA_DIR, MOMENTUM_DATA_DIR, then the platform default. Point the app and CLI at the same directory to share a profile."
+    )]
     data_dir: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
@@ -29,67 +52,150 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Add a task. Words starting with # become tags; "1h 30m" sets the estimate.
+    /// Add a task with optional tags, estimate, schedule and notes
+    #[command(
+        long_about = "Add a task. Words starting with # become tags, and estimates use h or m, for example 1h 30m. Quote the title when it includes #. Supply at most one scheduling option.",
+        after_help = r##"Examples
+  mo add "Call the bank #admin 15m" --today
+  mo add "Prepare slides #work 1h 30m" --project Work --tomorrow
+  mo add "Renew registration" --due 2030-02-28 --notes "Bring proof of insurance"
+  mo add "Review agenda" --morning
+  mo add "Take out recycling" --tonight"##
+    )]
     Add {
+        /// Task title with optional #tags and estimate
         title: Vec<String>,
-        #[arg(short, long)]
+        /// Name of an existing project
+        #[arg(short, long, value_name = "NAME")]
         project: Option<String>,
+        /// Schedule for today
         #[arg(long, conflicts_with_all = ["tonight", "morning", "tomorrow", "due"])]
         today: bool,
+        /// Schedule for today with the Evening tag
         #[arg(long, conflicts_with_all = ["morning", "tomorrow", "due"])]
         tonight: bool,
+        /// Schedule for today with the Morning tag
         #[arg(long, conflicts_with_all = ["tomorrow", "due"])]
         morning: bool,
+        /// Schedule for tomorrow
         #[arg(long, conflicts_with = "due")]
         tomorrow: bool,
+        /// Schedule for this local calendar date
         #[arg(long, value_name = "YYYY-MM-DD", value_parser = valid_day)]
         due: Option<String>,
-        #[arg(short, long)]
+        /// Attach initial note text
+        #[arg(short, long, value_name = "TEXT")]
         notes: Option<String>,
     },
-    /// Tasks due today
+    /// List tasks due today
+    #[command(after_help = "Examples\n  mo today\n  mo today --json")]
     Today,
-    /// Today's tasks tagged Morning
+    /// List today's tasks tagged Morning
+    #[command(after_help = "Examples\n  mo add 'Review agenda' --morning\n  mo morning")]
     Morning,
-    /// Today's tasks tagged Evening
+    /// List today's tasks tagged Evening
+    #[command(after_help = "Examples\n  mo add 'Take out recycling' --tonight\n  mo tonight")]
     Tonight,
-    /// Tasks due in the coming days
+    /// List open top-level tasks scheduled after today
+    #[command(after_help = "Examples\n  mo upcoming\n  mo upcoming --days 14 --json")]
     Upcoming {
+        /// Number of local calendar days to look ahead, starting tomorrow
         #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i64).range(1..=36500))]
         days: i64,
     },
-    /// Tasks in a project (by name) or with a tag (#name); all open tasks by default
-    List { filter: Option<String> },
-    /// Search titles, notes, tags and projects
-    Search { query: Vec<String> },
-    /// Mark a task done (id prefix or unique title fragment)
-    Done { task: String },
-    /// Mark a task not done
-    Undone { task: String },
+    /// List open top-level tasks or tasks in a named project or tag
+    #[command(after_help = "Examples\n  mo list\n  mo list 'Home Projects'\n  mo list '#admin' --json")]
+    List {
+        /// Project name or a tag name prefixed with #
+        filter: Option<String>,
+    },
+    /// Find tasks by title, notes, tag or project
+    #[command(
+        long_about = "Search current tasks case-insensitively. Each query argument must occur somewhere in the title, notes, tag names or project name. Quote words to search for them as a phrase.",
+        after_help = "Examples\n  mo search bank admin\n  mo search 'proof of insurance' --json"
+    )]
+    Search {
+        /// Search terms or quoted phrases
+        query: Vec<String>,
+    },
+    /// Mark a task complete
+    #[command(after_help = "Examples\n  mo done 'Call the bank'\n  mo done 01a0835a --json")]
+    Done {
+        /// Exact ID, unique ID prefix or unique title fragment
+        task: String,
+    },
+    /// Reopen a completed task in the current store
+    #[command(after_help = "Examples\n  mo undone 'Call the bank'\n  mo undone 01a0835a --json")]
+    Undone {
+        /// Exact ID, unique ID prefix or unique title fragment
+        task: String,
+    },
     /// Plan a task for today
-    Plan { task: String },
-    /// Open and reveal a current task in the Momentum desktop app
-    Open { task: String },
-    /// Delete a task
-    Rm { task: String },
-    /// List projects
+    #[command(after_help = "Examples\n  mo plan 'Prepare slides'\n  mo plan 01a0835a --json")]
+    Plan {
+        /// Exact ID, unique ID prefix or unique title fragment
+        task: String,
+    },
+    /// Read, replace, edit or clear a task's notes
+    #[command(
+        long_about = "Manage notes on current tasks, completed tasks and subtasks. Archived notes are available to read. Select a task by exact ID, unique case-sensitive ID prefix, or unique case-insensitive title fragment. Use 'mo notes COMMAND --help' for details.",
+        after_help = "Examples\n  mo notes show 'Call the bank'\n  mo notes set 'Call the bank' --text 'Ask about the fee'\n  mo notes edit 'Call the bank'\n  mo notes clear 'Call the bank'"
+    )]
+    Notes {
+        #[command(subcommand)]
+        command: notes::Command,
+    },
+    /// Open a task in the Linux Momentum desktop app
+    #[command(
+        long_about = "Reveal a current task in the matching Linux Flatpak app. This requires a registered stable or Devel profile. On macOS, use the Momentum Open Task Shortcut.",
+        after_help = "Examples\n  mo open 'Call the bank'\n  mo open 01a0835a --json"
+    )]
+    Open {
+        /// Exact ID, unique ID prefix or unique title fragment
+        task: String,
+    },
+    /// Delete a current task and its subtasks
+    #[command(
+        long_about = "Delete a current task and its subtasks without a confirmation prompt. Use the exact ID from a listing when titles are similar.",
+        after_help = "Examples\n  mo search 'Old draft' --json\n  mo rm 01a0835a"
+    )]
+    Rm {
+        /// Exact ID, unique ID prefix or unique title fragment
+        task: String,
+    },
+    /// List projects in the current profile
+    #[command(after_help = "Examples\n  mo projects\n  mo projects --json")]
     Projects,
-    /// List tags
+    /// List tags in the current profile
+    #[command(after_help = "Examples\n  mo tags\n  mo tags --json")]
     Tags,
-    /// Sync with Nextcloud
+    /// Request sync with the selected provider
+    #[command(
+        long_about = "Request sync from a running Momentum app. With the app closed, a configured Nextcloud connection can sync directly. LibreSync needs the running app. In JSON, requested acknowledges a live request and synced reports a finished exchange.",
+        after_help = "Examples\n  mo sync\n  mo sync --json\n\nLegacy Nextcloud repair with Momentum closed\n  mo sync --replace-remote"
+    )]
     Sync {
-        /// Replace the copy on the server with this computer's tasks. The recovery for
-        /// a server copy no device can read; the old copy is kept as sync-data.json.damaged.
-        #[arg(long)]
+        /// Replace a damaged legacy Nextcloud copy with this computer's tasks
+        #[arg(
+            long,
+            long_help = "Replace a damaged legacy Nextcloud copy with this computer's tasks. Close Momentum first. The old copy is kept as sync-data.json.damaged. This is unavailable for optimized connections."
+        )]
         replace_remote: bool,
     },
-    /// Show or set Nextcloud settings; passwords go to the system keychain
+    /// Show or set Nextcloud connection settings
+    #[command(
+        long_about = "Show or set non-secret Nextcloud connection settings. Password options prompt interactively and save to the system keychain. The selected sync provider is set in Momentum Settings.",
+        after_help = "Examples\n  mo config --json\n  mo config --server https://cloud.example.com --user alex --folder momentum --password\n  mo config --encryption-password"
+    )]
     Config {
-        #[arg(long)]
+        /// Nextcloud server URL
+        #[arg(long, value_name = "URL")]
         server: Option<String>,
-        #[arg(long)]
+        /// Nextcloud account name
+        #[arg(long, value_name = "NAME")]
         user: Option<String>,
-        #[arg(long)]
+        /// Remote data folder
+        #[arg(long, value_name = "DIR")]
         folder: Option<String>,
         /// Prompt for the Nextcloud app password
         #[arg(long)]
@@ -613,8 +719,12 @@ where
     let dir = data_dir(cli.data_dir.clone());
     let json = cli.json;
     let result: Result<(), String> = (|| {
+        if let Cmd::Notes { command } = cli.cmd {
+            return notes::run(command, &dir, json, out);
+        }
         let mut store = Store::try_load(dir.clone()).map_err(|e| e.to_string())?;
         match cli.cmd {
+            Cmd::Notes { .. } => unreachable!(),
             Cmd::Add {
                 title,
                 project,

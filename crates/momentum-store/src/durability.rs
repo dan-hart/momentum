@@ -51,6 +51,77 @@ pub(super) fn lock_dir(dir: &Path) -> io::Result<DirLock> {
     Ok(DirLock(file))
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct FileStamp {
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Version {
+    stamps: [Option<FileStamp>; 3],
+    contents: [Option<u64>; 3],
+}
+
+impl Version {
+    /// Reuse fingerprints for unchanged files. Equivalent copies from crash
+    /// recovery should not make an otherwise-current owner stale.
+    pub(super) fn read(dir: &Path, previous: Option<Self>) -> io::Result<Self> {
+        let stamps = Self::stamps(dir)?;
+        let mut contents = [None; 3];
+        for (index, (name, stamp)) in FILES.iter().zip(stamps).enumerate() {
+            if stamp.is_none() {
+                continue;
+            }
+            contents[index] = match previous.filter(|old| old.stamps[index] == stamp) {
+                Some(old) => old.contents[index],
+                None => Some(Self::fingerprint(&fs::read(dir.join(name))?)),
+            };
+        }
+        Ok(Self { stamps, contents })
+    }
+
+    pub(super) fn from_contents(dir: &Path, contents: [Option<u64>; 3]) -> io::Result<Self> {
+        Ok(Self {
+            stamps: Self::stamps(dir)?,
+            contents,
+        })
+    }
+
+    pub(super) fn fingerprint(bytes: &[u8]) -> u64 {
+        use std::hash::{DefaultHasher, Hasher};
+        let mut hasher = DefaultHasher::new();
+        hasher.write(bytes);
+        hasher.finish()
+    }
+
+    pub(super) fn same_contents(self, other: Self) -> bool {
+        self.contents == other.contents
+    }
+
+    fn stamps(dir: &Path) -> io::Result<[Option<FileStamp>; 3]> {
+        let mut stamps = [None; 3];
+        for (name, stamp) in FILES.iter().zip(&mut stamps) {
+            let metadata = match fs::metadata(dir.join(name)) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            #[cfg(unix)]
+            use std::os::unix::fs::MetadataExt;
+            *stamp = Some(FileStamp {
+                len: metadata.len(),
+                modified: metadata.modified()?,
+                #[cfg(unix)]
+                identity: (metadata.dev(), metadata.ino()),
+            });
+        }
+        Ok(stamps)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -298,8 +369,9 @@ fn prepare_members(
 /// leaving task images and queues untouched. Persist a fresh causal identity in
 /// this same transaction once; existing metadata is never rewritten here.
 pub(super) fn save_portable_only(dir: &Path, portable: &[u8], meta: &crate::Meta) -> io::Result<()> {
-    save_portable_only_with_hook(dir, portable, Some(meta), |_| {})
+    save_portable_only_locked(dir, portable, Some(meta), |_| {})
 }
+#[cfg(test)]
 fn save_portable_only_with_hook(
     dir: &Path,
     portable: &[u8],
@@ -308,6 +380,14 @@ fn save_portable_only_with_hook(
 ) -> io::Result<()> {
     let _lock = lock_dir(dir)?;
     recover(dir)?;
+    save_portable_only_locked(dir, portable, meta, checkpoint)
+}
+fn save_portable_only_locked(
+    dir: &Path,
+    portable: &[u8],
+    meta: Option<&crate::Meta>,
+    checkpoint: impl Fn(Step),
+) -> io::Result<()> {
     let initialize_metadata = if let Some(meta) = meta {
         if regular_file(&dir.join("meta.json"))? {
             let current: crate::Meta = serde_json::from_slice(&fs::read(dir.join("meta.json"))?)?;
@@ -351,22 +431,24 @@ fn save_portable_only_with_hook(
     Ok(())
 }
 pub(super) fn save(dir: &Path, images: [Vec<u8>; 3]) -> io::Result<()> {
-    save_with_hook(dir, images, |_| {})
+    save_locked(dir, images, |_| {})
 }
 /// The task image is unchanged. Recover any interrupted full transaction under
 /// the usual cross-process lock before atomically replacing only metadata.
 pub(super) fn save_metadata(dir: &Path, bytes: &[u8]) -> io::Result<()> {
-    let _lock = lock_dir(dir)?;
-    recover(dir)?;
     regular_file(&dir.join("meta.json"))?;
     let tmp = dir.join("meta.json.tmp");
     write_synced(&tmp, bytes)?;
     fs::rename(tmp, dir.join("meta.json"))?;
     sync_dir(dir)
 }
+#[cfg(test)]
 fn save_with_hook(dir: &Path, images: [Vec<u8>; 3], checkpoint: impl Fn(Step)) -> io::Result<()> {
     let _lock = lock_dir(dir)?;
     recover(dir)?;
+    save_locked(dir, images, checkpoint)
+}
+fn save_locked(dir: &Path, images: [Vec<u8>; 3], checkpoint: impl Fn(Step)) -> io::Result<()> {
     let journal = prepare(dir, &[])?;
     let result = (|| {
         checkpoint(Step::Prepared);
@@ -401,7 +483,7 @@ mod tests;
 
 /// Include private portable preferences in the same recovery boundary as tasks.
 pub(super) fn save_with_portable(dir: &Path, images: [Vec<u8>; 3], portable: &[u8]) -> io::Result<()> {
-    save_extended(dir, images, RecoveryUpdate::Keep, Some(portable), |_| {})
+    save_extended_locked(dir, images, RecoveryUpdate::Keep, Some(portable), |_| {})
 }
 pub(super) fn read_backup_recovery(dir: &Path) -> io::Result<Option<Vec<u8>>> {
     let _lock = lock_dir(dir)?;
@@ -423,11 +505,11 @@ pub(super) fn save_with_recovery(
     recovery: &[u8],
     portable: Option<&[u8]>,
 ) -> io::Result<()> {
-    save_extended(dir, images, RecoveryUpdate::Write(recovery), portable, |_| {})
+    save_extended_locked(dir, images, RecoveryUpdate::Write(recovery), portable, |_| {})
 }
 
 pub(super) fn save_without_recovery(dir: &Path, images: [Vec<u8>; 3], portable: Option<&[u8]>) -> io::Result<()> {
-    save_extended(dir, images, RecoveryUpdate::Delete, portable, |_| {})
+    save_extended_locked(dir, images, RecoveryUpdate::Delete, portable, |_| {})
 }
 
 enum RecoveryUpdate<'a> {
@@ -446,6 +528,7 @@ fn save_portable_with_hook(
     save_extended(dir, images, RecoveryUpdate::Keep, Some(portable), checkpoint)
 }
 
+#[cfg(test)]
 fn save_extended(
     dir: &Path,
     images: [Vec<u8>; 3],
@@ -455,6 +538,16 @@ fn save_extended(
 ) -> io::Result<()> {
     let _lock = lock_dir(dir)?;
     recover(dir)?;
+    save_extended_locked(dir, images, recovery, portable, checkpoint)
+}
+
+fn save_extended_locked(
+    dir: &Path,
+    images: [Vec<u8>; 3],
+    recovery: RecoveryUpdate<'_>,
+    portable: Option<&[u8]>,
+    checkpoint: impl Fn(Step),
+) -> io::Result<()> {
     let copy = match recovery {
         RecoveryUpdate::Write(bytes) => Some(bytes),
         _ => None,

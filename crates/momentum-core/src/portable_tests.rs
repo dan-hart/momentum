@@ -1013,3 +1013,36 @@ fn optimized_idle_keeps_undo_and_restored_state_across_reopen() {
     assert!(!report.downloaded && !report.uploaded);
     assert!(reopened.with_store(|s| s.state.task.entities.is_empty()));
 }
+
+#[test]
+fn standalone_note_update_round_trips_through_nextcloud() {
+    use crate::ipc::{NotesChange, NotesRequest, NotesResponse};
+
+    let dav = mock_dav::MockDav::start();
+    let settings = nextcloud(&dav);
+    let (local, dir) = engine();
+    assert!(local.add_task_for_today("Sync notes fixture".into()).changed);
+    let id = local.last_added_id().unwrap();
+    // Publish the initial task so the subsequent exchange must carry a patch.
+    local.sync_nextcloud(settings.clone()).unwrap();
+    drop(local);
+
+    let standalone = Engine::open_checked(dir.path().to_string_lossy().into_owned()).unwrap();
+    let notes = "Grüße\nSecond line\n";
+    let response = standalone
+        .cli_notes(NotesRequest {
+            selector: id.clone(),
+            change: NotesChange::Set { notes: notes.into() },
+        })
+        .unwrap();
+    assert!(matches!(response, NotesResponse::Changed { .. }));
+    assert_eq!(standalone.pending_count(), 1);
+    drop(standalone);
+
+    let owner = Engine::open_checked(dir.path().to_string_lossy().into_owned()).unwrap();
+    assert_eq!(owner.sync_nextcloud(settings.clone()).unwrap().ops_uploaded, 1);
+    assert_eq!(owner.pending_count(), 0);
+    let (peer, _peer_dir) = engine();
+    peer.sync_nextcloud(settings).unwrap();
+    assert_eq!(peer.task_detail(id).unwrap().notes, notes);
+}

@@ -7,6 +7,9 @@ the `mo` command, GApplication actions, registered URL schemes, the GNOME Shell 
 provider, KRunner, and launcher actions. They all use the same local task store and Rust
 task rules as the native app.
 
+See the [CLI reference](CLI.md) for a command-by-command guide, shell examples,
+profile selection and scripting.
+
 ## Capability and test audit
 
 The audit found one gap—revealing one exact current task—and added `mo open`,
@@ -109,3 +112,11 @@ The shared `mo` query and mutation commands remain available on both desktops. E
 surfaces, while macOS exposes native Shortcuts and Spotlight actions. These interfaces
 are equivalent capabilities, not identical platform APIs; mobile automation remains a
 separate planned design.
+
+
+## Task notes
+
+See [Task notes in the CLI reference](CLI.md#task-notes) for the four notes
+commands, editor configuration, multiline input and recovery. A running
+Momentum instance handles notes through the same-profile Unix socket. The
+Linux D-Bus action remains available for older commands.
