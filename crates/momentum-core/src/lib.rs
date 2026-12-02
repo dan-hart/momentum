@@ -17,6 +17,7 @@ pub use accomplishments::{
     AccomplishmentBucket, AccomplishmentPeriod, AccomplishmentProject, AccomplishmentTask, Accomplishments,
 };
 mod backup;
+pub mod crud;
 pub mod demo;
 mod engine;
 mod folder_migration;

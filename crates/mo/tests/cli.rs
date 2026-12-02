@@ -1031,3 +1031,383 @@ fn notes_never_replay_an_unacknowledged_live_write() {
     server.join().unwrap();
     assert_eq!(mo.state(), before);
 }
+
+fn organization_crud(mo: &Mo) {
+    let project = mo.json(&["project", "create", "Studio", "--color", "#123456"]);
+    assert_eq!(project["status"], "created");
+    let project_id = project["item"]["id"].as_str().unwrap();
+    assert_eq!(
+        mo.json(&["project", "show", "studio"])["item"]["theme"]["primary"],
+        "#123456"
+    );
+    assert_eq!(
+        mo.json(&["project", "update", project_id, "--title", "Studio Team"])["status"],
+        "changed"
+    );
+    let tag = mo.json(&["tag", "create", "review", "--color", "#aabbcc"]);
+    let tag_id = tag["item"]["id"].as_str().unwrap();
+    assert_eq!(mo.json(&["tag", "list"])[0]["id"], tag_id);
+    assert_eq!(
+        mo.json(&["tag", "update", tag_id, "--title", "ready", "--color", "#abcdef"])["status"],
+        "changed"
+    );
+    assert_eq!(mo.json(&["tag", "show", "ready"])["item"]["color"], "#abcdef");
+
+    let created = mo.json(&[
+        "task",
+        "create",
+        "Draft outline",
+        "--project",
+        "Studio Team",
+        "--tag",
+        "ready",
+        "--notes",
+        "Keep",
+        "--due",
+        "2030-03-01",
+        "--at",
+        "14:30",
+        "--remind-before",
+        "15",
+        "--estimate",
+        "1h 30m",
+    ]);
+    let task_id = created["item"]["id"].as_str().unwrap();
+    assert_eq!(created["item"]["projectId"], project_id);
+    assert_eq!(created["item"]["tagIds"][0], tag_id);
+    assert_eq!(created["item"]["timeEstimate"], 5_400_000.0);
+
+    let child = mo.json(&["subtask", "create", task_id, "Review draft", "--tag", "ready"]);
+    let child_id = child["item"]["id"].as_str().unwrap();
+    assert_eq!(mo.json(&["subtask", "list", task_id])[0]["parentId"], task_id);
+    assert_eq!(
+        mo.json(&[
+            "subtask",
+            "update",
+            child_id,
+            "--title",
+            "Read draft",
+            "--notes",
+            "Child notes"
+        ])["item"]["title"],
+        "Read draft"
+    );
+    assert_eq!(mo.json(&["subtask", "show", child_id])["item"]["notes"], "Child notes");
+    assert!(!mo.run(&["task", "update", child_id, "--title", "wrong kind"]).0);
+    assert!(!mo.run(&["subtask", "create", child_id, "Grandchild"]).0);
+
+    let initial = mo.json(&["task", "show", task_id]);
+    assert!(
+        !mo.run(&["task", "update", task_id, "--title", "Discard", "--tag", "missing"])
+            .0
+    );
+    assert_eq!(mo.json(&["task", "show", task_id]), initial);
+    let moved = mo.json(&[
+        "task",
+        "update",
+        task_id,
+        "--project",
+        "Inbox",
+        "--title",
+        "Publish outline",
+    ]);
+    assert_eq!(mo.json(&["task", "show", task_id])["item"]["notes"], "Keep");
+    assert_eq!(moved["item"]["dueWithTime"], initial["item"]["dueWithTime"]);
+    assert_eq!(moved["item"]["remindAt"], initial["item"]["remindAt"]);
+    assert_eq!(
+        mo.json(&["subtask", "show", child_id])["item"]["projectId"],
+        "INBOX_PROJECT"
+    );
+    assert_eq!(
+        mo.json(&["task", "update", task_id, "--clear-schedule", "--clear-estimate"])["item"]["timeEstimate"],
+        0.0
+    );
+    assert!(mo.json(&["task", "show", task_id])["item"]["dueWithTime"].is_null());
+    assert_eq!(
+        mo.json(&["task", "update", task_id, "--title", "Publish outline"])["status"],
+        "unchanged"
+    );
+    assert_eq!(mo.json(&["task", "list"])[0]["id"], task_id);
+
+    assert_eq!(mo.json(&["tag", "delete", tag_id])["status"], "deleted");
+    assert_eq!(
+        mo.json(&["task", "show", task_id])["item"]["tagIds"],
+        serde_json::json!([])
+    );
+    assert_eq!(mo.json(&["subtask", "delete", child_id])["status"], "deleted");
+    assert_eq!(mo.json(&["subtask", "list", task_id]), serde_json::json!([]));
+
+    let to_delete = mo.json(&["task", "create", "Temporary", "--project", project_id]);
+    let to_delete_id = to_delete["item"]["id"].as_str().unwrap();
+    assert!(!mo.run(&["project", "delete", project_id]).0);
+    assert!(mo.run(&["task", "show", to_delete_id]).0);
+    assert!(!mo.run(&["project", "delete", "Inbox", "--yes"]).0);
+    assert_eq!(
+        mo.json(&["project", "delete", project_id, "--yes"])["status"],
+        "deleted"
+    );
+    assert!(!mo.run(&["task", "show", to_delete_id]).0);
+    assert_eq!(mo.json(&["task", "delete", task_id])["status"], "deleted");
+    assert_eq!(mo.json(&["task", "list"]), serde_json::json!([]));
+}
+
+#[test]
+fn crud_round_trip_on_standalone_store() {
+    organization_crud(&Mo::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn crud_round_trip_on_running_engine() {
+    use momentum_core::{ipc::CliDelegate, Engine};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    #[derive(Default)]
+    struct Delegate(AtomicUsize);
+    impl CliDelegate for Delegate {
+        fn store_changed(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+        fn sync_requested(&self) {}
+    }
+    let mo = Mo::new();
+    let engine = Engine::open(mo.dir.path().to_string_lossy().into_owned());
+    let delegate = Arc::new(Delegate::default());
+    engine.clone().serve_cli(delegate.clone()).unwrap();
+    organization_crud(&mo);
+    assert_eq!(delegate.0.load(Ordering::SeqCst), 14);
+    assert!(engine.all_tasks().is_empty());
+    engine.stop_cli_server();
+}
+
+#[test]
+fn crud_help_explains_each_resource_and_operation() {
+    let mo = Mo::new();
+    for resource in ["task", "subtask", "project", "tag"] {
+        let help = mo.ok(&[resource, "--help"]);
+        assert!(help.contains("Examples"));
+        for command in ["create", "list", "show", "update", "delete"] {
+            let help = mo.ok(&[resource, command, "--help"]);
+            assert!(help.contains("Examples"));
+            assert!(help.contains(&format!("mo {resource} {command}")));
+        }
+    }
+    assert!(!mo.dir.path().join("state.json").exists());
+}
+
+#[test]
+fn crud_updates_schedule_and_tags_without_touching_other_fields() {
+    let mo = Mo::new();
+    let red = mo.json(&["tag", "create", "red"]);
+    let blue = mo.json(&["tag", "create", "blue"]);
+    let task = mo.json(&[
+        "task",
+        "create",
+        "Timed task",
+        "--due",
+        "2030-02-28",
+        "--at",
+        "14:30",
+        "--remind-before",
+        "15",
+        "--tag",
+        "red",
+        "--notes",
+        "Private",
+    ]);
+    let id = task["item"]["id"].as_str().unwrap();
+    let next = mo.json(&[
+        "task",
+        "update",
+        id,
+        "--due",
+        "2030-03-01",
+        "--remove-tag",
+        "red",
+        "--tag",
+        "blue",
+    ]);
+    assert_eq!(next["item"]["tagIds"], serde_json::json!([blue["item"]["id"]]));
+    assert_eq!(
+        next["item"]["dueWithTime"].as_u64().unwrap() - next["item"]["remindAt"].as_u64().unwrap(),
+        900_000
+    );
+    assert_eq!(mo.json(&["task", "show", id])["item"]["notes"], "Private");
+    let old_tag_id = red["item"]["id"].as_str().unwrap();
+    assert_eq!(
+        mo.json(&["tag", "show", old_tag_id])["item"]["taskIds"],
+        serde_json::json!([])
+    );
+    let list = mo.json(&["task", "list", "--tag", "blue"]);
+    assert_eq!(list[0]["id"], id);
+    assert!(list[0].get("notes").is_none());
+    let cleared = mo.json(&["task", "update", id, "--clear-time", "--clear-tags"]);
+    assert_eq!(cleared["item"]["dueDay"], "2030-03-01");
+    assert!(cleared["item"]["dueWithTime"].is_null());
+    assert!(cleared["item"]["remindAt"].is_null());
+    assert!(!mo.run(&["task", "update", id, "--remind-before", "15"]).0);
+    let before = mo.state();
+    assert!(!mo.run(&["task", "create", "Bad date", "--due", "2030-02-30"]).0);
+    assert_eq!(mo.state(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn crud_live_completion_honors_auto_archive_and_project_delete_keeps_other_projects() {
+    use momentum_core::{ipc::CliDelegate, Engine};
+    struct Delegate;
+    impl CliDelegate for Delegate {
+        fn store_changed(&self) {}
+        fn sync_requested(&self) {}
+    }
+    let mo = Mo::new();
+    let engine = Engine::open(mo.dir.path().to_string_lossy().into_owned());
+    engine.set_preferences(momentum_core::Preferences {
+        auto_archive: true,
+        ..Default::default()
+    });
+    engine.clone().serve_cli(std::sync::Arc::new(Delegate)).unwrap();
+    mo.ok(&["project", "create", "Retired"]);
+    let task = mo.json(&["task", "create", "Archive me", "--project", "Retired"]);
+    let id = task["item"]["id"].as_str().unwrap();
+    let child = mo.json(&["subtask", "create", id, "Archive child"]);
+    let child_id = child["item"]["id"].as_str().unwrap();
+    assert_eq!(mo.json(&["task", "update", id, "--done"])["item"]["isDone"], true);
+    assert_eq!(mo.json(&["task", "list", "--archived"])[0]["id"], id);
+    assert_eq!(mo.json(&["subtask", "show", child_id])["item"]["parentId"], id);
+    assert!(!mo.run(&["task", "update", id, "--undone"]).0);
+    mo.ok(&["task", "create", "Keep in Inbox"]);
+    mo.ok(&["project", "delete", "Retired", "--yes"]);
+    assert_eq!(mo.json(&["task", "list", "--archived"]), serde_json::json!([]));
+    assert_eq!(mo.json(&["task", "list"])[0]["title"], "Keep in Inbox");
+    engine.stop_cli_server();
+}
+
+#[test]
+fn crud_id_prefixes_cannot_fall_through_to_a_different_task_title() {
+    use momentum_model::{Task, INBOX_PROJECT_ID};
+    use momentum_oplog::Action;
+
+    let mo = Mo::new();
+    let mut store = momentum_store::Store::load(mo.dir.path().into());
+    for (id, title) in [
+        ("archived-123", "An archived task"),
+        ("current-456", "archived-1 live draft"),
+        ("parent-123", "Parent"),
+    ] {
+        let mut task = Task::new(title, INBOX_PROJECT_ID);
+        task.id = id.into();
+        store.dispatch(Action::AddTask { task, bottom: true });
+    }
+    let mut child = Task::new("parent-1 child", INBOX_PROJECT_ID);
+    child.id = "child-456".into();
+    store.dispatch(Action::AddSubTask {
+        task: child,
+        parent_id: "parent-123".into(),
+    });
+    let engine = momentum_core::Engine::open(mo.dir.path().to_string_lossy().into_owned());
+    assert!(engine.set_done("archived-123".into(), true).changed);
+    assert!(engine.archive_done().changed);
+    let before = mo.state();
+    assert!(!mo.run(&["task", "delete", "archived-1"]).0);
+    assert!(!mo.run(&["subtask", "delete", "parent-1"]).0);
+    assert_eq!(mo.state(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn crud_live_delete_leaves_a_native_undo_that_restores_the_subtask() {
+    let mo = Mo::new();
+    mo.ok(&["tag", "create", "review"]);
+    let parent = mo.json(&["task", "create", "Parent"]);
+    let parent = parent["item"]["id"].as_str().unwrap();
+    let child = mo.json(&["subtask", "create", parent, "Child", "--tag", "review"]);
+    let child = child["item"]["id"].as_str().unwrap();
+    let engine = momentum_core::Engine::open(mo.dir.path().to_string_lossy().into_owned());
+    engine.clone().serve_cli(std::sync::Arc::new(CrudTestDelegate)).unwrap();
+
+    mo.ok(&["subtask", "delete", child]);
+    assert!(engine.undo().changed);
+    let children = mo.json(&["subtask", "list", parent]);
+    assert_eq!(children[0]["id"], child);
+    assert_eq!(
+        mo.json(&["tag", "show", "review"])["item"]["taskIds"],
+        serde_json::json!([child])
+    );
+    assert_eq!(
+        mo.json(&["project", "show", "Inbox"])["item"]["taskIds"],
+        serde_json::json!([parent])
+    );
+    engine.stop_cli_server();
+}
+
+#[cfg(unix)]
+#[test]
+fn crud_owner_adopts_the_commit_made_before_its_socket_started() {
+    let mo = Mo::new();
+    mo.ok(&["task", "create", "Existing"]);
+    let engine = momentum_core::Engine::open(mo.dir.path().to_string_lossy().into_owned());
+    // A standalone write can finish after the app opened its engine and before
+    // the app registers its file monitor and begins serving commands.
+    mo.ok(&["project", "create", "Startup change"]);
+    engine.clone().serve_cli(std::sync::Arc::new(CrudTestDelegate)).unwrap();
+    assert_eq!(
+        mo.json(&["project", "show", "Startup change"])["item"]["title"],
+        "Startup change"
+    );
+    mo.ok(&["project", "update", "Startup change", "--title", "Live change"]);
+    assert_eq!(
+        mo.json(&["project", "show", "Live change"])["item"]["title"],
+        "Live change"
+    );
+    engine.stop_cli_server();
+}
+
+#[cfg(unix)]
+struct CrudTestDelegate;
+
+#[cfg(unix)]
+impl momentum_core::ipc::CliDelegate for CrudTestDelegate {
+    fn store_changed(&self) {}
+    fn sync_requested(&self) {}
+}
+
+#[test]
+fn crud_create_uses_native_tag_order_and_one_sync_action_per_task() {
+    let mo = Mo::new();
+    mo.ok(&["tag", "create", "review"]);
+    let first = mo.json(&["task", "create", "First", "--tag", "review"]);
+    let second = mo.json(&["task", "create", "Second", "--tag", "review"]);
+    assert_eq!(
+        mo.json(&["tag", "show", "review"])["item"]["taskIds"],
+        serde_json::json!([second["item"]["id"], first["item"]["id"]])
+    );
+    let store = momentum_store::Store::load(mo.dir.path().into());
+    assert_eq!(store.pending.len(), 3);
+    mo.ok(&["tag", "create", "Today follow-up"]);
+    assert!(!mo.run(&["tag", "delete", momentum_model::TODAY_TAG_ID]).0);
+    assert!(mo.run(&["tag", "show", "Today follow-up"]).0);
+}
+
+#[cfg(unix)]
+#[test]
+fn crud_live_mutations_do_not_echo_large_imported_data() {
+    let mo = Mo::new();
+    let mut store = momentum_store::Store::load(mo.dir.path().into());
+    let mut task = momentum_model::Task::new("Imported", momentum_model::INBOX_PROJECT_ID);
+    task.extra
+        .insert("upstreamBlob".into(), "x".repeat(16 * 1024 * 1024).into());
+    let id = task.id.clone();
+    store.state.task.insert(&id, task);
+    store.save().unwrap();
+    let engine = momentum_core::Engine::open(mo.dir.path().to_string_lossy().into_owned());
+    engine.clone().serve_cli(std::sync::Arc::new(CrudTestDelegate)).unwrap();
+    let updated = mo.json(&["task", "update", &id, "--title", "Renamed"]);
+    assert_eq!(updated["status"], "changed");
+    assert_eq!(updated["item"]["title"], "Renamed");
+    assert!(updated["item"].get("upstreamBlob").is_none());
+    assert_eq!(engine.task_title(id).as_deref(), Some("Renamed"));
+    engine.stop_cli_server();
+}

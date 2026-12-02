@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Dan Hart
 //! The channel `mo` uses to hand actions to a running app where there is no session bus
 //! (macOS): a Unix socket in the data directory. One JSON line per connection: an
-//! `momentum_oplog::Action`, the strings `"sync"` / `"config"`, or a versioned notes request.
-//! Notes return a structured result. Legacy requests return `ok` or `error: …`.
+//! `momentum_oplog::Action`, the strings `"sync"` / `"config"`, or a versioned notes or CRUD request.
+//! Versioned requests return structured results. Legacy requests return `ok` or `error: …`.
 //!
 //! On Linux the GTK app keeps `org.gtk.Actions.Activate("cli")` over D-Bus; the socket is
 //! offered there too, so `mo` works the same on both when it finds the socket first.
@@ -60,6 +60,11 @@ pub enum NotesResponse {
 #[derive(Deserialize)]
 struct NotesEnvelope {
     notes_v1: NotesRequest,
+}
+
+#[derive(Deserialize)]
+struct CrudEnvelope {
+    crud_v1: crate::crud::Request,
 }
 
 fn read_frame(reader: impl Read, line: &mut String) -> std::io::Result<()> {
@@ -128,6 +133,13 @@ fn handle(engine: &Engine, delegate: &dyn CliDelegate, line: &str) -> Result<Str
         }
         return serde_json::to_string(&reply).map_err(|_| "could not encode notes reply".into());
     }
+    if let Ok(envelope) = serde_json::from_str::<CrudEnvelope>(line) {
+        let reply = engine.cli_crud(envelope.crud_v1).map_err(|error| error.to_string())?;
+        if reply.changed() {
+            delegate.store_changed();
+        }
+        return serde_json::to_string(&reply).map_err(|_| "could not encode task or organization reply".into());
+    }
     engine.dispatch_json(line.to_string()).map_err(|e| e.to_string())?;
     delegate.store_changed();
     Ok("ok".into())
@@ -173,9 +185,15 @@ impl Engine {
             };
             std::fs::set_permissions(&server.path, std::fs::Permissions::from_mode(0o600))?;
             listener.set_nonblocking(true)?;
+            // A CLI write can land after the desktop opens the engine and
+            // before its file watcher is installed. Reconcile before serving.
+            let refreshed = self.reload_from_disk();
             let weak = Arc::downgrade(&self);
             let flag = server.stop.clone();
             std::thread::Builder::new().name("momentum-cli".into()).spawn(move || {
+                if refreshed {
+                    delegate.store_changed();
+                }
                 while !flag.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((stream, _)) => {
@@ -292,6 +310,19 @@ pub fn forward_notes(dir: &Path, notes: &NotesRequest) -> Result<Option<NotesRes
     request(dir, &payload)?
         .map(|reply| {
             serde_json::from_str(&reply).map_err(|_| "running Momentum returned an invalid notes reply".into())
+        })
+        .transpose()
+}
+
+pub fn forward_crud(dir: &Path, command: &crate::crud::Request) -> Result<Option<crate::crud::Response>, String> {
+    #[derive(Serialize)]
+    struct Envelope<'a> {
+        crud_v1: &'a crate::crud::Request,
+    }
+    let payload = serde_json::to_string(&Envelope { crud_v1: command }).map_err(|error| error.to_string())?;
+    request(dir, &payload)?
+        .map(|reply| {
+            serde_json::from_str(&reply).map_err(|_| "running Momentum returned an invalid command reply".into())
         })
         .transpose()
 }

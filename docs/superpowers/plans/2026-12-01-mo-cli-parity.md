@@ -33,9 +33,13 @@ See the [CLI task notes handoff](../../PROGRESS.md#2026-12-01--cli-task-notes) f
 
 ## 2. Complete task and organization workflows
 
+- [x] Add and document `create`, `list`, `show`, `update` and `delete` for
+  tasks, subtasks, projects and tags. Cover explicit field updates, scheduling,
+  reminders, completion, project moves, tag membership, colors and archive
+  reads. Verify both standalone and live desktop execution. Tracked under F-087.
 - [ ] Audit each applicable row in `docs/FEATURES.md` and the Linux/macOS automation docs. Record feature ID, existing command or gap, authoritative engine API, native restrictions, proposed command and runnable acceptance scenario. Use existing task notes as a field. Inventory current native capabilities before adding any new entity.
-- [ ] Add task detail, explicit field updates, project moves, tag membership, scheduling and clearing, estimates, reminder configuration, subtask creation/edit/delete, duplication, recurrence template list/show/create/update/pause/stop, completion, bulk actions and ordering. Use explicit patch fields and clear actions. Add archive listing and inspection, archive completed, and any restore behavior the engine and native product already support. For native Undo actions that currently depend on an in-memory session, define durable CLI undo semantics before exposing cross-invocation Undo.
-- [ ] Add project and tag create/show/update/delete including existing color and project lifecycle actions. Keep F-004 deletion semantics. Expose Inbox cleanup preview/apply and reversible actions, search with match excerpts, day views, and Accomplishments once the corresponding entity commands exist. Use stable IDs for machine output and preserve old command formats. Test every supported action as an isolated invocation against the corresponding engine behavior.
+- [ ] Add duplication, recurrence template list/show/create/update/pause/stop, bulk actions, ordering, archive completed, and any restore behavior the engine and native product already support. For native Undo actions that currently depend on an in-memory session, define durable CLI undo semantics before exposing cross-invocation Undo.
+- [ ] Inventory and expose any remaining project lifecycle actions. Expose Inbox cleanup preview/apply and reversible actions, search with match excerpts, day views, and Accomplishments once the corresponding entity commands exist. Use stable IDs for machine output and preserve old command formats. Test every supported action as an isolated invocation against the corresponding engine behavior.
 
 ## 3. Backups, settings and sync administration
 

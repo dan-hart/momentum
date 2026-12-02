@@ -4,6 +4,30 @@
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-200 — Desktop CLI socket can start with a stale store
+
+- Severity medium. If `mo` finished writing after the desktop engine loaded
+  and before its file watcher registered, the running app could miss the
+  change. A checked write could then fail until the desktop reloaded.
+- Applies to the same-profile desktop socket on Linux and macOS. Before
+  accepting requests, the socket owner checks the current files and reloads
+  a changed store. Unchanged stores skip a second parse.
+- Regression `crud_owner_adopts_the_commit_made_before_its_socket_started`
+  makes a standalone commit between engine construction and socket startup,
+  then checks that live read and update both succeed. See F-087.
+
+## B-199 — Undoing subtask deletion can lose the parent link
+
+- Severity medium. Delete a tagged subtask from a running app or through
+  the new CLI, then use native Undo. The old inverse action restored it as a
+  project-list entry and left it out of its parent's child list.
+- The shared engine restores children with the subtask action. That action
+  updates the parent's child list and the tag's task list from the restored
+  task. The same engine path is used on all platforms. The regression
+  `crud_live_delete_leaves_a_native_undo_that_restores_the_subtask` covers the
+  desktop socket and checks both links. Mobile UI Undo remains unverified
+  for this case. See F-087.
+
 ## B-198 — Accomplishments project filter fails to compile on Xcode 26.6
 
 - The hosted macOS job failed in MomentumKit before it could test the

@@ -442,6 +442,9 @@ Open, New Task Here…, Edit…, Delete Project… (not Inbox). Tag: Open, Edit�
   `org.gtk.Actions.Activate("cli")` on the app's bus name; otherwise `mo` writes the store
   directly and the app reloads on file change. Sync from `mo` reads the Flatpak app's
   GSettings keyfile for server/user/folder and the system keychain for passwords.
+  The `task`, `subtask`, `project` and `tag` command groups each provide
+  `create`, `list`, `show`, `update` and `delete`. They use the same engine with
+  the desktop app running or closed. See [CLI examples](CLI.md#tasks-and-subtasks).
   `mo notes show|set|edit|clear` uses the checked engine for task notes. It addresses
   current tasks, completed tasks and subtasks. Archived task notes can be read.
   See [CLI reference](CLI.md#task-notes) for selectors, input and

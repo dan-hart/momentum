@@ -198,7 +198,7 @@ impl Inner {
         let id = self.ensure_tag(&name);
         self.add_tag_to(ids, id)
     }
-    fn set_done(&mut self, id: String, done: bool) -> Outcome {
+    pub(crate) fn set_done(&mut self, id: String, done: bool) -> Outcome {
         let g = self;
         if g.task(&id).is_none() {
             return Outcome::none();
@@ -238,7 +238,7 @@ impl Inner {
         );
         changed_with(Message::Snoozed { minutes }, None)
     }
-    fn reopen_tasks(&mut self, ids: Vec<String>) -> Outcome {
+    pub(crate) fn reopen_tasks(&mut self, ids: Vec<String>) -> Outcome {
         let g = self;
         let mut seen = HashSet::new();
         let tasks: Vec<Task> = ids
@@ -264,7 +264,125 @@ impl Inner {
         }
     }
 
-    fn dispatch(&mut self, a: Action) {
+    pub(crate) fn move_to_project(&mut self, ids: Vec<String>, project_id: String) -> Outcome {
+        let g = self;
+        let name = g.store.state.project.entities.get(&project_id).map(|p| p.title.clone());
+        let Some(name) = name else {
+            return Outcome::none();
+        };
+        let tasks: Vec<Task> = g
+            .tasks(&ids)
+            .into_iter()
+            .filter(|t| t.parent_id.is_none() && t.project_id != project_id)
+            .collect();
+        if tasks.is_empty() {
+            return Outcome::none();
+        }
+        let mut undo = vec![];
+        for t in &tasks {
+            let subs = g.sub_tasks(t);
+            let moved = Task {
+                project_id: project_id.clone(),
+                ..t.clone()
+            };
+            undo.push(Action::MoveToProject {
+                task: moved,
+                sub_tasks: subs.clone(),
+                target_project_id: t.project_id.clone(),
+            });
+            g.dispatch(Action::MoveToProject {
+                task: t.clone(),
+                sub_tasks: subs,
+                target_project_id: project_id.clone(),
+            });
+        }
+        let undo = g.push_undo(undo);
+        changed_with(Message::MovedToProject { name }, Some(undo))
+    }
+
+    pub(crate) fn update_project(&mut self, id: String, title: String, color: Option<String>) -> Outcome {
+        let g = self;
+        let Some(p) = g.store.state.project.entities.get(&id).cloned() else {
+            return Outcome::none();
+        };
+        let mut ch = Map::new();
+        if !title.trim().is_empty() && title.trim() != p.title {
+            ch.insert("title".into(), json!(title.trim()));
+        }
+        if let Some(c) = color.filter(|c| p.color() != Some(c.as_str())) {
+            let mut theme = p.theme.clone();
+            if !theme.is_object() {
+                theme = json!({});
+            }
+            theme["primary"] = json!(c);
+            ch.insert("theme".into(), theme);
+        }
+        if ch.is_empty() {
+            return Outcome::none();
+        }
+        g.dispatch(Action::UpdateProject { id, changes: ch });
+        Outcome::changed()
+    }
+
+    pub(crate) fn delete_project(&mut self, id: String) -> Outcome {
+        if id == INBOX_PROJECT_ID {
+            return Outcome::none();
+        }
+        let g = self;
+        let Some(p) = g.store.state.project.entities.get(&id).cloned() else {
+            return Outcome::none();
+        };
+        let all: Vec<String> = g
+            .store
+            .state
+            .task
+            .iter()
+            .filter(|t| t.project_id == id)
+            .map(|t| t.id.clone())
+            .collect();
+        g.dispatch(Action::DeleteProject {
+            project_id: id,
+            note_ids: p.note_ids.clone(),
+            all_task_ids: all,
+        });
+        Outcome::changed()
+    }
+
+    pub(crate) fn update_tag(&mut self, id: String, title: String, color: Option<String>) -> Outcome {
+        let g = self;
+        let Some(t) = g.store.state.tag.entities.get(&id).cloned() else {
+            return Outcome::none();
+        };
+        let mut ch = Map::new();
+        if !title.trim().is_empty() && title.trim() != t.title {
+            ch.insert("title".into(), json!(title.trim()));
+        }
+        if let Some(c) = color.filter(|c| tag_color(&t).as_deref() != Some(c.as_str())) {
+            let mut theme = t.theme.clone();
+            if !theme.is_object() {
+                theme = json!({});
+            }
+            theme["primary"] = json!(c);
+            ch.insert("theme".into(), theme);
+            ch.insert("color".into(), json!(c));
+        }
+        if ch.is_empty() {
+            return Outcome::none();
+        }
+        g.dispatch(Action::UpdateTag { id, changes: ch });
+        Outcome::changed()
+    }
+
+    pub(crate) fn delete_tag(&mut self, id: String) -> Outcome {
+        let g = self;
+        if id == TODAY_TAG_ID || !g.store.state.tag.entities.contains_key(&id) {
+            return Outcome::none();
+        }
+        g.dispatch(Action::DeleteTag { id });
+        Outcome::changed()
+    }
+
+    pub(crate) fn dispatch(&mut self, a: Action) {
         if self.staged {
             self.store.stage(a);
             self.dirty = true;
@@ -273,7 +391,7 @@ impl Inner {
         }
         self.invalidate();
     }
-    fn push_undo(&mut self, actions: Vec<Action>) -> u64 {
+    pub(crate) fn push_undo(&mut self, actions: Vec<Action>) -> u64 {
         self.next_undo += 1;
         let id = self.next_undo;
         self.undo.push((id, actions));
@@ -282,7 +400,7 @@ impl Inner {
         }
         id
     }
-    fn task(&self, id: &str) -> Option<Task> {
+    pub(crate) fn task(&self, id: &str) -> Option<Task> {
         self.store.state.task.entities.get(id).cloned()
     }
     fn tasks(&self, ids: &[String]) -> Vec<Task> {
@@ -330,7 +448,10 @@ impl Inner {
                 .unwrap_or(INBOX_PROJECT_ID.into()),
         }
     }
-    fn update_task(&mut self, id: &str, changes: Map<String, Value>) {
+    pub(crate) fn update_task(&mut self, id: &str, changes: Map<String, Value>) {
+        if changes.contains_key("remindAt") {
+            self.notified.remove(id);
+        }
         self.dispatch(Action::UpdateTask { id: id.into(), changes });
     }
     /// Learn additional identities without changing task content or undo history.
@@ -546,18 +667,24 @@ impl Inner {
             sync_now: false,
         }
     }
-    fn delete_task(&mut self, id: &str) -> Option<Vec<Action>> {
+    pub(crate) fn delete_task(&mut self, id: &str) -> Option<Vec<Action>> {
         let task = self.task(id)?;
         let sub_tasks = self.sub_tasks(&task);
         self.dispatch(Action::DeleteTask {
             task: task.clone(),
             sub_tasks: sub_tasks.clone(),
         });
-        let mut parent = task.clone();
-        parent.sub_task_ids.clear(); // AddSubTask re-links each subtask exactly once
-        let mut undo = vec![Action::AddTask {
-            task: parent,
-            bottom: true,
+        let mut restored = task.clone();
+        restored.sub_task_ids.clear(); // AddSubTask re-links each subtask exactly once
+        let mut undo = vec![match &task.parent_id {
+            Some(parent_id) => Action::AddSubTask {
+                task: restored,
+                parent_id: parent_id.clone(),
+            },
+            None => Action::AddTask {
+                task: restored,
+                bottom: true,
+            },
         }];
         undo.extend(sub_tasks.iter().map(|st| Action::AddSubTask {
             task: st.clone(),
@@ -1304,7 +1431,6 @@ impl Engine {
             };
             if nr != t.remind_at {
                 ch.insert("remindAt".into(), json!(nr));
-                g.notified.remove(&id);
             }
             if t.parent_id.is_none() && !draft.project_id.is_empty() && draft.project_id != t.project_id {
                 ch.insert("projectId".into(), json!(draft.project_id));
@@ -1642,40 +1768,7 @@ impl Engine {
     }
     /// Move top-level tasks (with their subtasks) to another project, one undo for all.
     pub fn move_to_project(&self, ids: Vec<String>, project_id: String) -> Outcome {
-        self.edit(|g| {
-            let name = g.store.state.project.entities.get(&project_id).map(|p| p.title.clone());
-            let Some(name) = name else {
-                return Outcome::none();
-            };
-            let tasks: Vec<Task> = g
-                .tasks(&ids)
-                .into_iter()
-                .filter(|t| t.parent_id.is_none() && t.project_id != project_id)
-                .collect();
-            if tasks.is_empty() {
-                return Outcome::none();
-            }
-            let mut undo = vec![];
-            for t in &tasks {
-                let subs = g.sub_tasks(t);
-                let moved = Task {
-                    project_id: project_id.clone(),
-                    ..t.clone()
-                };
-                undo.push(Action::MoveToProject {
-                    task: moved,
-                    sub_tasks: subs.clone(),
-                    target_project_id: t.project_id.clone(),
-                });
-                g.dispatch(Action::MoveToProject {
-                    task: t.clone(),
-                    sub_tasks: subs,
-                    target_project_id: project_id.clone(),
-                });
-            }
-            let undo = g.push_undo(undo);
-            changed_with(Message::MovedToProject { name }, Some(undo))
-        })
+        self.edit(|g| g.move_to_project(ids, project_id))
     }
     /// Add a tag (by id) to tasks that lack it. `Tagged` for one task, `TasksTagged` for a batch.
     pub fn add_tag_to(&self, ids: Vec<String>, tag_id: String) -> Outcome {
@@ -1992,53 +2085,11 @@ impl Engine {
     }
     /// Rename and recolour. `color` is `#rrggbb`; None leaves the colour alone.
     pub fn update_project(&self, id: String, title: String, color: Option<String>) -> Outcome {
-        self.edit(|g| {
-            let Some(p) = g.store.state.project.entities.get(&id).cloned() else {
-                return Outcome::none();
-            };
-            let mut ch = Map::new();
-            if !title.trim().is_empty() && title.trim() != p.title {
-                ch.insert("title".into(), json!(title.trim()));
-            }
-            if let Some(c) = color.filter(|c| p.color() != Some(c.as_str())) {
-                let mut theme = p.theme.clone();
-                if !theme.is_object() {
-                    theme = json!({});
-                }
-                theme["primary"] = json!(c);
-                ch.insert("theme".into(), theme);
-            }
-            if ch.is_empty() {
-                return Outcome::none();
-            }
-            g.dispatch(Action::UpdateProject { id, changes: ch });
-            Outcome::changed()
-        })
+        self.edit(|g| g.update_project(id, title, color))
     }
     /// Delete a project with all its tasks (after the UI confirmed). Inbox stays.
     pub fn delete_project(&self, id: String) -> Outcome {
-        if id == INBOX_PROJECT_ID {
-            return Outcome::none();
-        }
-        self.edit(|g| {
-            let Some(p) = g.store.state.project.entities.get(&id).cloned() else {
-                return Outcome::none();
-            };
-            let all: Vec<String> = g
-                .store
-                .state
-                .task
-                .iter()
-                .filter(|t| t.project_id == id)
-                .map(|t| t.id.clone())
-                .collect();
-            g.dispatch(Action::DeleteProject {
-                project_id: id,
-                note_ids: p.note_ids.clone(),
-                all_task_ids: all,
-            });
-            Outcome::changed()
-        })
+        self.edit(|g| g.delete_project(id))
     }
     pub fn add_tag(&self, title: String) -> Option<String> {
         if title.trim().is_empty() {
@@ -2047,39 +2098,11 @@ impl Engine {
         self.try_edit(|g| g.ensure_tag(&title)).ok()
     }
     pub fn update_tag(&self, id: String, title: String, color: Option<String>) -> Outcome {
-        self.edit(|g| {
-            let Some(t) = g.store.state.tag.entities.get(&id).cloned() else {
-                return Outcome::none();
-            };
-            let mut ch = Map::new();
-            if !title.trim().is_empty() && title.trim() != t.title {
-                ch.insert("title".into(), json!(title.trim()));
-            }
-            if let Some(c) = color.filter(|c| tag_color(&t).as_deref() != Some(c.as_str())) {
-                let mut theme = t.theme.clone();
-                if !theme.is_object() {
-                    theme = json!({});
-                }
-                theme["primary"] = json!(c);
-                ch.insert("theme".into(), theme);
-                ch.insert("color".into(), json!(c));
-            }
-            if ch.is_empty() {
-                return Outcome::none();
-            }
-            g.dispatch(Action::UpdateTag { id, changes: ch });
-            Outcome::changed()
-        })
+        self.edit(|g| g.update_tag(id, title, color))
     }
     /// Delete a tag; tasks keep their other tags.
     pub fn delete_tag(&self, id: String) -> Outcome {
-        self.edit(|g| {
-            if id == TODAY_TAG_ID || !g.store.state.tag.entities.contains_key(&id) {
-                return Outcome::none();
-            }
-            g.dispatch(Action::DeleteTag { id });
-            Outcome::changed()
-        })
+        self.edit(|g| g.delete_tag(id))
     }
 
     // ---- repeats ---------------------------------------------------------
@@ -2455,20 +2478,19 @@ impl Engine {
             return false;
         }
         let mut g = self.lock();
-        let on_disk = match Store::try_load(g.store.dir().to_path_buf()) {
-            Ok(store) => store,
+        match g.store.reload_if_changed() {
+            Ok(Some(store)) => {
+                g.store = store;
+                g.invalidate();
+                true
+            }
+            Ok(None) => false,
             Err(error) => {
                 // File monitors can fire after a failed write; preserve the live owner.
                 eprintln!("store reload failed: {error}");
-                return false;
+                false
             }
-        };
-        if !on_disk.same_disk_version(&g.store) {
-            g.store = on_disk;
-            g.invalidate();
-            return true;
         }
-        false
     }
     /// An action handed over by `mo` (or a URL handler) as JSON; `"sync"` is not an action.
     pub fn dispatch_json(&self, payload: String) -> Result<Outcome, CoreError> {

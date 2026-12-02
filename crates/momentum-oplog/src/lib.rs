@@ -370,6 +370,12 @@ pub fn apply(d: &mut AppData, action: &Action) {
                 t.project_id = p.project_id.clone();
                 p.sub_task_ids.push(t.id.clone());
             }
+            t.tag_ids.retain(|id| id != TODAY_TAG_ID);
+            for tag in &t.tag_ids {
+                if let Some(g) = d.tag.entities.get_mut(tag) {
+                    list_set(&mut g.task_ids, &t.id, true);
+                }
+            }
             d.task.insert(&t.id.clone(), t);
         }
         UpdateTask { id, changes } => {

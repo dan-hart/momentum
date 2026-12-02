@@ -330,8 +330,10 @@ app. Local commands work with the app running or closed.
 brew install dan-hart/tap/momentum-cli
 
 mo add "Call the bank #admin 15m" --today --notes "Ask about the fee"
-mo list '#admin'
-mo search bank --json
+mo project create Studio
+mo task update "Call the bank" --project Studio
+mo subtask create "Call the bank" "Find the account number"
+mo task list --project Studio --json
 mo notes show "Call the bank"
 mo notes set "Call the bank" --file agenda.md
 mo notes edit "Call the bank"
@@ -339,7 +341,7 @@ mo notes clear "Call the bank"
 mo done "Call the bank"
 ```
 
-Run `mo --help`, `mo add --help`, or `mo notes set --help` for examples in
+Run `mo --help`, `mo task update --help`, or `mo notes set --help` for examples in
 your terminal. The [CLI reference](docs/CLI.md) covers installation, every
 command, disposable profiles, note pipelines, JSON scripting and syncing.
 See [Linux automation](docs/LINUX-AUTOMATION.md) for desktop actions and

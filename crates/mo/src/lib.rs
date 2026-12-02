@@ -5,6 +5,7 @@
 //! Reads the same data as the app. When the desktop app is running, changes are
 //! handed to its local socket (or Linux D-Bus); otherwise `mo` applies
 //! them to the store directly. Notes can also be read through the live app.
+mod crud;
 mod notes;
 
 use clap::{Parser, Subcommand};
@@ -26,6 +27,7 @@ use std::path::{Path, PathBuf};
   mo add "Call the bank #admin 15m" --today
   mo list "#admin"
   mo search "call" "bank" --json
+  mo task update "Call the bank" --estimate 20m
   mo notes set "Call the bank" --file agenda.md
   mo notes show "Call the bank"
   mo --data-dir ./scratch-store add "Try Momentum"
@@ -144,6 +146,36 @@ enum Cmd {
     Notes {
         #[command(subcommand)]
         command: notes::Command,
+    },
+    /// Create, list, show, update or delete top-level tasks
+    #[command(
+        after_help = "Examples\n  mo task create 'Draft outline' --due 2030-03-01\n  mo task update 'Draft outline' --done"
+    )]
+    Task {
+        #[command(subcommand)]
+        command: crud::TaskCommand,
+    },
+    /// Create, list, show, update or delete subtasks
+    #[command(
+        after_help = "Examples\n  mo subtask create 'Draft outline' 'Check sources'\n  mo subtask list 'Draft outline'"
+    )]
+    Subtask {
+        #[command(subcommand)]
+        command: crud::SubtaskCommand,
+    },
+    /// Create, list, show, update or delete projects
+    #[command(
+        after_help = "Examples\n  mo project create Studio --color '#287a56'\n  mo project update Studio --title 'Studio Team'"
+    )]
+    Project {
+        #[command(subcommand)]
+        command: crud::ProjectCommand,
+    },
+    /// Create, list, show, update or delete tags
+    #[command(after_help = "Examples\n  mo tag create review --color '#2266aa'\n  mo tag show review --json")]
+    Tag {
+        #[command(subcommand)]
+        command: crud::TagCommand,
     },
     /// Open a task in the Linux Momentum desktop app
     #[command(
@@ -368,6 +400,60 @@ fn linux_session_connection() -> zbus::Result<zbus::blocking::Connection> {
     zbus::blocking::connection::Builder::session()?
         .method_timeout(dbus_method_timeout())
         .build()
+}
+
+fn execute_checked<R, T>(
+    dir: &Path,
+    request: R,
+    forward: impl Fn(&Path, &R) -> Result<Option<T>, String>,
+    local: impl FnOnce(&momentum_core::Engine, R) -> Result<T, String>,
+) -> Result<T, String> {
+    if let Some(reply) = forward(dir, &request)? {
+        return Ok(reply);
+    }
+    check_legacy_owner(dir)?;
+    let path = dir.to_str().ok_or("Momentum data directory is not valid UTF-8")?;
+    let engine = momentum_core::Engine::open_checked(path.into()).map_err(|error| error.to_string())?;
+    // The app may have bound its socket while we opened the profile. An owner
+    // starting after this probe still shares the store's commit check.
+    if let Some(reply) = forward(dir, &request)? {
+        return Ok(reply);
+    }
+    local(&engine, request)
+}
+
+#[cfg(target_os = "linux")]
+fn check_legacy_owner(dir: &Path) -> Result<(), String> {
+    let app = app_id_for_data_dir(dir)
+        .ok()
+        .or_else(|| (dir == default_data_dir()).then_some(APP_IDS[0]));
+    let Some(app) = app else {
+        return Ok(());
+    };
+    let Ok(connection) = linux_session_connection() else {
+        return Ok(());
+    };
+    let has_owner: bool = connection
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "NameHasOwner",
+            &(app,),
+        )
+        .and_then(|message| message.body().deserialize())
+        .map_err(|error| format!("could not check the Momentum desktop owner: {error}"))?;
+    if has_owner {
+        return Err(
+            "running Momentum has no command socket; wait for startup, update it, or close it and retry".into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn check_legacy_owner(_dir: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 fn data_dir(explicit: Option<PathBuf>) -> PathBuf {
@@ -603,25 +689,9 @@ fn short_id(store: &Store, id: &str) -> String {
 }
 
 fn valid_day(day: &str) -> Result<String, String> {
-    let valid = day.len() == 10
-        && day.bytes().enumerate().all(|(i, c)| {
-            if i == 4 || i == 7 {
-                c == b'-'
-            } else {
-                c.is_ascii_digit()
-            }
-        })
-        && parse_day(day).is_some_and(|(year, month, date)| {
-            (1..=9999).contains(&year)
-                && (1..=12).contains(&month)
-                && (1..=31).contains(&date)
-                && day_str(days_from_civil(year, month, date)) == day
-        });
-    if valid {
-        Ok(day.into())
-    } else {
-        Err("expected a valid date in YYYY-MM-DD format".into())
-    }
+    momentum_core::crud::validate_day(day)
+        .map(|()| day.to_owned())
+        .map_err(|error| error.to_string())
 }
 
 fn print_change(out: &mut dyn Write, store: &Store, task: &Task, status: &str, label: &str, json: bool) {
@@ -719,12 +789,19 @@ where
     let dir = data_dir(cli.data_dir.clone());
     let json = cli.json;
     let result: Result<(), String> = (|| {
-        if let Cmd::Notes { command } = cli.cmd {
-            return notes::run(command, &dir, json, out);
-        }
+        let command = match cli.cmd {
+            Cmd::Notes { command } => return notes::run(command, &dir, json, out),
+            Cmd::Task { command } => return crud::run(command.into(), &dir, json, out),
+            Cmd::Subtask { command } => return crud::run(command.into(), &dir, json, out),
+            Cmd::Project { command } => return crud::run(command.into(), &dir, json, out),
+            Cmd::Tag { command } => return crud::run(command.into(), &dir, json, out),
+            command => command,
+        };
         let mut store = Store::try_load(dir.clone()).map_err(|e| e.to_string())?;
-        match cli.cmd {
-            Cmd::Notes { .. } => unreachable!(),
+        match command {
+            Cmd::Notes { .. } | Cmd::Task { .. } | Cmd::Subtask { .. } | Cmd::Project { .. } | Cmd::Tag { .. } => {
+                unreachable!()
+            }
             Cmd::Add {
                 title,
                 project,
@@ -802,7 +879,7 @@ where
                 print_tasks(out, &store, &tasks, json);
             }
             Cmd::Tonight | Cmd::Morning => {
-                let want = if matches!(cli.cmd, Cmd::Morning) {
+                let want = if matches!(command, Cmd::Morning) {
                     "morning"
                 } else {
                     "evening"

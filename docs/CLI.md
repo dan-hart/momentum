@@ -98,6 +98,10 @@ one phrase. Text listings show a usable ID prefix, while JSON returns the full I
 
 | Command | Behavior and example |
 |---|---|
+| `task` | Create, list, show, update and delete top-level tasks. See [Tasks and subtasks](#tasks-and-subtasks). |
+| `subtask` | Create, list, show, update and delete subtasks. See [Tasks and subtasks](#tasks-and-subtasks). |
+| `project` | Create, list, show, rename, recolor and delete projects. See [Projects and tags](#projects-and-tags). |
+| `tag` | Create, list, show, rename, recolor and delete tags. See [Projects and tags](#projects-and-tags). |
 | `add TITLE...` | Create a task. Quote `#tags` to keep the shell from treating them as comments. Include an estimate like `1h 30m`. Example `mo add "Prepare slides #work 1h 30m" --tomorrow`. |
 | `today` | List tasks due today. Example `mo today --json`. |
 | `morning` | List today's tasks tagged Morning. Example `mo morning`. |
@@ -130,6 +134,81 @@ mo add "File documents" --due 2030-02-28 --notes "Include both signed copies"
 mo add "Follow up with Lee"
 mo plan "Follow up with Lee"
 ```
+
+### Tasks and subtasks
+
+Use `create`, `list`, `show`, `update`, and `delete` with either resource.
+`task` selects top-level tasks. `subtask` selects children, and
+`subtask create` and `subtask list` take a top-level parent selector. Use a
+full ID when titles are similar. New top-level tasks go to Inbox by default.
+A subtask inherits the parent's project, and moving a top-level task moves the
+whole family.
+
+```sh
+mo project create Studio
+mo tag create review
+mo task create "Draft outline" --project Studio --tag review \
+  --due 2030-03-01 --at 14:30 --remind-before 15 --estimate "1h 30m"
+mo task list --project Studio --tag review --open
+mo task show "Draft outline" --json
+mo subtask create "Draft outline" "Check sources" --estimate 20m
+mo subtask list "Draft outline"
+mo subtask show "Check sources"
+mo subtask update "Check sources" --notes "Check the bibliography too" --done
+mo task update "Draft outline" --title "Revised outline" --project Inbox
+mo subtask delete "Check sources"
+mo task delete "Revised outline"
+mo project delete Studio --yes
+mo tag delete review
+```
+
+Updates preserve fields you leave out. Each command applies its changes
+together or leaves the profile unchanged. Use `--tag TAG` and
+`--remove-tag TAG` more than once to edit membership. Tags must already exist.
+Use `--clear-tags --tag review` to replace the membership with one tag.
+
+| Field | Set or remove |
+|---|---|
+| Title | `--title "Revised outline"` |
+| Notes | `--notes TEXT` or `--clear-notes`. Use [Task notes](#task-notes) for files and stdin. |
+| Estimate | `--estimate "1h 30m"` or `--clear-estimate` |
+| Schedule | `--due YYYY-MM-DD` changes the day and keeps an existing local time. `--at HH:MM` uses the scheduled day, or today when unscheduled. `--clear-time` leaves the date and removes the reminder. `--clear-schedule` removes the date, time, and reminder. |
+| Reminder | `--remind-before MINUTES` needs a timed task. `--clear-reminder` leaves the schedule in place. |
+| Completion | `--done` or `--undone` |
+| Project | `--project NAME` on the top-level task. Moves its subtasks with it. |
+
+`mo task list` includes completed tasks still in the current store. Use
+`--open` for incomplete tasks or `--archived` to browse the archive.
+Archived tasks and subtasks are read-only. A running app can archive a task
+when you complete it through the CLI if auto-archive is enabled. Task
+and subtask deletion happens immediately. Deleting a parent also deletes its
+subtasks.
+
+### Projects and tags
+
+Selectors can be exact IDs, ID prefixes, exact names, or unique name
+fragments. Quote color values and selectors with a leading `#` so the shell
+treats them as arguments. Color values use `#rrggbb`.
+
+```sh
+mo project create "Home projects" --color '#287a56'
+mo project list --json
+mo project show "Home projects"
+mo project update "Home projects" --title "Home" --color '#2d8056'
+mo task list --project Home
+mo project delete Home --yes
+
+mo tag create review --color '#2266aa'
+mo tag list --json
+mo tag show '#review'
+mo tag update review --title ready
+mo tag delete ready
+```
+
+Project deletion requires `--yes` and includes current and archived tasks.
+Inbox is protected from deletion. Tag deletion preserves tasks and removes the
+tag from current tasks. Tag creation and renaming require a unique name.
+The virtual Today tag is managed automatically.
 
 ## Task notes
 
@@ -189,7 +268,10 @@ required flags, use the CLI's usage format on stderr.
 | Command family | JSON result |
 |---|---|
 | `add`, task views and `search` | Array of task objects, including full `id` values |
-| `projects`, `tags` | Array of project or tag objects |
+| `projects`, `tags`, `project list`, `tag list` | Array of project or tag objects |
+| `task list`, `subtask list` | Array of task summaries, including IDs, completion and schedule fields. Use `show` for full notes and attachments. |
+| Resource `show` | Object with `status: shown` and the full resource in `item`. |
+| Resource `create`, `update`, `delete` | Object with `status` and a resource summary in `item`. The summary includes the stable ID and title. Task summaries include schedule and membership fields. Use `show` for notes and other stored fields. Status is `created`, `changed`, `unchanged`, or `deleted`. |
 | `done`, `undone`, `plan`, `rm`, Linux `open` | Object with `status` and a `task` object |
 | `notes show` | Object with `status: shown`, `task_id`, `notes` and `archived` |
 | `notes set`, `edit`, `clear` | Object with `task_id` and `status` of `changed` or `unchanged` |
@@ -245,7 +327,8 @@ and preserves the damaged file as `sync-data.json.damaged`.
 | A task is missing or ambiguous | Check the selected store with `mo config --json`. Run `mo search QUERY --json` and use the full ID. |
 | Notes are read-only | The task is archived. Use `mo notes show` to retrieve its text. |
 | The app cannot answer a notes request | Wait for startup, or close the app and try the same profile again. Update older desktop builds to a version with notes support. |
-| Live write acknowledgement is missing | Read the note to see whether the update was applied before rerunning it. |
+| Live write acknowledgement is missing | Use `show` to check whether the update was applied before rerunning it. |
+| A full record exceeds the live response limit | Close the app and run `show --json` against the same profile to read the stored record. |
 | A tag filter vanishes in the shell | Quote it, for example `mo list '#admin'`. |
 | `mo notes edit` reports it needs a terminal | Run it interactively or use `mo notes set --stdin` in a script. |
 | Standalone sync reports LibreSync or asks you to open Momentum | Start the matching desktop app, then run `mo sync` again. |

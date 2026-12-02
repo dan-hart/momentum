@@ -3,7 +3,6 @@
 
 use clap::{Args, Subcommand};
 use momentum_core::ipc::{self, NotesChange, NotesRequest, NotesResponse, MAX_NOTE_BYTES};
-use momentum_core::Engine;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -105,50 +104,9 @@ pub(crate) fn run(command: Command, dir: &Path, json: bool, out: &mut dyn Write)
 
 fn send(dir: &Path, selector: String, change: NotesChange) -> Result<NotesResponse, String> {
     let request = NotesRequest { selector, change };
-    if let Some(reply) = ipc::forward_notes(dir, &request)? {
-        return Ok(reply);
-    }
-    check_legacy_owner(dir)?;
-    let path = dir.to_str().ok_or("Momentum data directory is not valid UTF-8")?;
-    let engine = Engine::open_checked(path.into()).map_err(|e| e.to_string())?;
-    // The app may have bound its socket while this process opened the profile.
-    // A writer starting after this probe still shares the store's commit check.
-    if let Some(reply) = ipc::forward_notes(dir, &request)? {
-        return Ok(reply);
-    }
-    engine.cli_notes(request).map_err(|e| e.to_string())
-}
-
-#[cfg(target_os = "linux")]
-fn check_legacy_owner(dir: &Path) -> Result<(), String> {
-    let app = super::app_id_for_data_dir(dir)
-        .ok()
-        .or_else(|| (dir == super::default_data_dir()).then_some(super::APP_IDS[0]));
-    let Some(app) = app else {
-        return Ok(());
-    };
-    let Ok(connection) = super::linux_session_connection() else {
-        return Ok(());
-    };
-    let has_owner: bool = connection
-        .call_method(
-            Some("org.freedesktop.DBus"),
-            "/org/freedesktop/DBus",
-            Some("org.freedesktop.DBus"),
-            "NameHasOwner",
-            &(app,),
-        )
-        .and_then(|message| message.body().deserialize())
-        .map_err(|error| format!("could not check the Momentum desktop owner: {error}"))?;
-    if has_owner {
-        return Err("running Momentum has no notes socket; wait for startup, update it, or close it and retry".into());
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn check_legacy_owner(_dir: &Path) -> Result<(), String> {
-    Ok(())
+    super::execute_checked(dir, request, ipc::forward_notes, |engine, request| {
+        engine.cli_notes(request).map_err(|error| error.to_string())
+    })
 }
 
 fn read_text(reader: impl Read) -> Result<String, String> {

@@ -8,6 +8,33 @@
 - The next branch CI run verifies the exported-installer regression without
   triggering the TestFlight publishing workflow.
 
+## 2026-12-01 — CLI task and organization CRUD
+
+- F-087 extends F-004/F-006/F-007/F-009/F-030 on `task/0.5.0` from base
+  `0f25b7a`. The new `task`, `subtask`, `project`, and `tag` commands share
+  checked engine execution across a standalone profile and the desktop socket.
+  Partial task edits preserve unrelated fields. Project moves preserve task
+  families, project deletion requires confirmation and uses native semantics,
+  and tag deletion preserves tasks.
+- B-199 fixes Undo's subtask and tag links. B-200 reconciles standalone
+  commits made before the desktop socket starts. ID prefixes resolve before
+  title matches across the archive and both task kinds, so destructive
+  commands cannot act on a different task after a selector mismatch.
+- The [CLI reference](CLI.md#tasks-and-subtasks) and each help page have
+  examples. Recurrence template commands, bulk operations and ordering remain
+  in the [parity plan](superpowers/plans/2026-12-01-mo-cli-parity.md#2-complete-task-and-organization-workflows).
+- Verification on 2026-12-01, dirty worktree based on `0f25b7a`: the real Linux
+  GTK app ran on an isolated ARM64 Broadway display. Every CRUD operation passed
+  with the process open and closed, including readback in one profile across
+  startup and shutdown. The Linux headless suite passed 659 tests with seven
+  opt-in skips, including 145 GTK and 47 CLI integration tests. The all-features
+  Rust workspace gate excluding GTK passed 510 tests with five opt-in skips,
+  including ten CRUD regressions. Both documented CRUD walkthroughs ran against
+  a disposable profile.
+- The unsigned macOS Xcode app build succeeded. All 281 MomentumKit tests
+  passed with its bundled CLI, including desktop row refresh and standalone
+  deletion after closing the app-state socket. The macOS GUI was not launched.
+
 ## 2026-12-01 — CLI task notes
 
 - F-086 extends F-006/F-030 on `task/0.5.0` from base `884fa98`. Linux and macOS

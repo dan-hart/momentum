@@ -821,3 +821,13 @@ On macOS, run `macos/scripts/build-core.sh --debug`, then
 `MO_NOTES_TEST_BINARY="$PWD/target/debug/mo" swift test --package-path macos/Packages/MomentumKit --filter CliNotesTests`
 with a current `cargo build -p mo` binary. The test uses the real macOS app
 state and socket delegate over a disposable store, without launching a GUI.
+
+
+## CLI task and organization CRUD
+
+Run `cargo test -p mo --test cli crud_` with local Unix sockets allowed.
+The shared fixture exercises each CRUD operation with Momentum's engine
+running and with it closed. Additional cases cover partial updates, archive
+rules, family moves, and project deletion. The opt-in macOS `CliNotesTests`
+suite above also verifies that a CLI task update refreshes native app state
+and that standalone deletion persists after stopping the app's socket.

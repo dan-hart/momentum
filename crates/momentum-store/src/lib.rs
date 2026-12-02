@@ -92,9 +92,27 @@ impl Store {
         std::fs::create_dir_all(&dir)?;
         // Another process may be saving: recovery, cleanup and the reads happen under
         // the same lock that `save` takes, so a load never sees or disturbs a half-save.
-        let lock = durability::lock_dir(&dir)?;
+        let _lock = durability::lock_dir(&dir)?;
         durability::recover(&dir)?;
         durability::cleanup(&dir);
+        Self::read_locked(dir)
+    }
+
+    /// Check file stamps first so an unchanged profile does not have to be
+    /// parsed again when the desktop starts its CLI server or file watcher.
+    pub fn reload_if_changed(&self) -> std::io::Result<Option<Self>> {
+        let previous = *self.version.0.lock().unwrap();
+        let _lock = durability::lock_dir(&self.dir)?;
+        durability::recover(&self.dir)?;
+        let current = durability::Version::read(&self.dir, Some(previous))?;
+        if previous.same_contents(current) {
+            return Ok(None);
+        }
+        durability::cleanup(&self.dir);
+        Self::read_locked(self.dir.clone()).map(Some)
+    }
+
+    fn read_locked(dir: PathBuf) -> std::io::Result<Self> {
         let mut contents = [None; 3];
         let state = read(&dir.join("state.json"), &mut contents[0])?
             .map(AppData::from_snapshot)
@@ -123,7 +141,6 @@ impl Store {
         }
         let state = state.unwrap_or_else(AppData::fresh);
         let version = CommitVersion(Mutex::new(durability::Version::from_contents(&dir, contents)?));
-        drop(lock);
         if meta.client_id.is_empty() {
             meta.client_id = format!("momentum_{}", &momentum_model::new_id()[24..]);
         } // random tail of a v7 uuid
@@ -159,11 +176,6 @@ impl Store {
             None => durability::Version::read(&self.dir, Some(before))?,
         };
         Ok(())
-    }
-
-    pub fn same_disk_version(&self, other: &Self) -> bool {
-        let version = *self.version.0.lock().unwrap();
-        version.same_contents(*other.version.0.lock().unwrap())
     }
 
     fn images(&self) -> std::io::Result<[Vec<u8>; 3]> {
