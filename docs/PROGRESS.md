@@ -1,5 +1,13 @@
 # Momentum progress and handoff
 
+## 2026-12-01 — Accomplishments CI compatibility (F-085, B-198)
+
+- Fix the project-filter name resolution reported by hosted Xcode 26.6 and
+  apply rustfmt to the GTK preference binding. These were the Swift and
+  Rustfmt failures on the installer-guard push.
+- The next branch CI run verifies the exported-installer regression without
+  triggering the TestFlight publishing workflow.
+
 ## 2026-12-01 — CLI task notes
 
 - F-086 extends F-006/F-030 on `task/0.5.0` from base `884fa98`. Linux and macOS

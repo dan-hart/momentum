@@ -409,7 +409,8 @@ mod imp {
             s.bind("auto-archive", &*self.auto_archive_row, "active").build();
             s.bind("show-day-period-tasks-in-today", &*self.day_period_today_row, "active")
                 .build();
-            s.bind("show-accomplishments", &*self.accomplishments_row, "active").build();
+            s.bind("show-accomplishments", &*self.accomplishments_row, "active")
+                .build();
             s.bind("dynamic-empty-state-messages", &*self.dynamic_messages_row, "active")
                 .build();
             bind_choice(

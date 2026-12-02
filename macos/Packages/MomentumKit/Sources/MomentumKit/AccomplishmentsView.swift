@@ -354,12 +354,12 @@ public struct AccomplishmentsView: SwiftUI.View {
     }
 
     private func completedTasks(_ report: Accomplishments) -> some SwiftUI.View {
-        let selectedProject = report.projects.first { $0.id == selectedProject }
+        let activeProject = report.projects.first { $0.id == self.selectedProject }
         let projectNames = Dictionary(uniqueKeysWithValues: report.projects.map { ($0.id, projectName($0)) })
         let tasks = report.tasks.filter { task in
             switch breakdown {
             case .time: selectedBucket == nil || Int(task.bucketIndex) == selectedBucket
-            case .project: selectedProject == nil || task.projectId == selectedProject?.id
+            case .project: activeProject == nil || task.projectId == activeProject?.id
             }
         }
         let grouped = Dictionary(grouping: tasks, by: \.finishedDay)

@@ -4,6 +4,15 @@
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-198 — Accomplishments project filter fails to compile on Xcode 26.6
+
+- The hosted macOS job failed in MomentumKit before it could test the
+  TestFlight installer. Xcode 26.6 resolved the unqualified name in the
+  project-filter initializer to the local project record rather than the
+  view's selected project ID.
+- The filter reads the view's selected ID explicitly and gives the matched
+  record its own name. Existing filtering behavior is preserved.
+
 ## B-197 — Stale store writer can overwrite another process's commit
 
 - Severity: high, because a stale writer can discard unsynced changes.
