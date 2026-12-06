@@ -4,13 +4,13 @@
     <title>Momentum</title>
     <link>https://github.com/dan-hart/momentum/releases</link>
     <item>
-      <title>Momentum 0.4.23</title>
-      <link>https://github.com/dan-hart/momentum/releases/tag/v0.4.23</link>
-      <sparkle:version>423</sparkle:version>
-      <sparkle:shortVersionString>0.4.23</sparkle:shortVersionString>
+      <title>Momentum 0.5.0</title>
+      <link>https://github.com/dan-hart/momentum/releases/tag/v0.5.0</link>
+      <sparkle:version>500</sparkle:version>
+      <sparkle:shortVersionString>0.5.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0.0</sparkle:minimumSystemVersion>
-      <description>See the release notes for changes in Momentum 0.4.23.</description>
-      <enclosure url="https://github.com/dan-hart/momentum/releases/download/v0.4.23/Momentum-v0.4.23-macos.zip" sparkle:edSignature="OPqFZWRH013Y97iDyxkh+vUSHaPfSl1LGANXR+aFohHnTJ26iHqGOAWZaoqw/ACVpDGK5gyUMOBWpF9Dh4yaAA==" length="18603865" type="application/octet-stream" />
+      <description>See the release notes for changes in Momentum 0.5.0.</description>
+      <enclosure url="https://github.com/dan-hart/momentum/releases/download/v0.5.0/Momentum-v0.5.0-macos.zip" sparkle:edSignature="7vgFLdchjxucgXxG9Fu5zaq3xcILLQ/A+Bt35rJFEQOb4EXA6hUYjNVpAAA5IA9zUbMS5RGgAAWBqWzA81/IBA==" length="20294928" type="application/octet-stream" />
     </item>
   </channel>
 </rss>
