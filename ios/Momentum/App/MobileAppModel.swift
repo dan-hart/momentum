@@ -282,6 +282,7 @@ enum LocalDataReset: String, CaseIterable, Identifiable {
                          pushHint: { await opened.nextcloudPushHint(settings: $0) },
                          stopPush: { await opened.stopNextcloudPush() },
                          status: { await opened.syncStatus() })
+            await opened.setNextcloudPushWake { [weak sync] in sync?.pushHintAvailable() }
             let nearbyRuntime = await opened.nearbyRuntime(
                 keychain: Keychain(),
                 deviceName: UIDevice.current.name

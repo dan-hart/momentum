@@ -14,6 +14,7 @@ use url::Url;
 
 const LEASE: Duration = Duration::from_secs(180);
 const CONNECT_BUDGET: Duration = Duration::from_secs(10);
+const IDLE_IO_TIMEOUT: Duration = Duration::from_millis(250);
 const CAPABILITY_TTL: Duration = Duration::from_secs(300);
 const MAX_MESSAGE: usize = 16 << 10;
 
@@ -83,13 +84,28 @@ impl Default for Transport {
         }
     }
 }
+type WakeSlot = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
+
 struct Control {
     stop: AtomicBool,
     hint: AtomicBool,
     last_poll: Mutex<Instant>,
     socket: Mutex<Option<TcpStream>>,
+    waker: WakeSlot,
+    last_wake: Mutex<Option<Instant>>,
 }
 impl Control {
+    fn new(waker: WakeSlot) -> Self {
+        Self {
+            stop: AtomicBool::new(false),
+            hint: AtomicBool::new(false),
+            last_poll: Mutex::new(Instant::now()),
+            socket: Mutex::new(None),
+            waker,
+            last_wake: Mutex::new(None),
+        }
+    }
+
     fn active(&self) -> bool {
         !self.stop.load(Ordering::Acquire) && self.last_poll.lock().is_ok_and(|last| last.elapsed() < LEASE)
     }
@@ -99,6 +115,26 @@ impl Control {
         if let Ok(socket) = self.socket.lock() {
             if let Some(socket) = socket.as_ref() {
                 let _ = socket.shutdown(Shutdown::Both);
+            }
+        }
+    }
+    fn notify_file(&self) {
+        if !self.active() || self.hint.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let wake = self.waker.lock().ok().and_then(|waker| waker.clone());
+        if let Some(wake) = wake.filter(|_| self.active()) {
+            // Limit extra native wakeups from bursts. A suppressed wake still
+            // leaves the hint latched for the timer or a pending callback.
+            let due = self.last_wake.lock().is_ok_and(|mut last| {
+                if last.is_some_and(|at| at.elapsed() < Duration::from_millis(750)) {
+                    return false;
+                }
+                *last = Some(Instant::now());
+                true
+            });
+            if due {
+                wake();
             }
         }
     }
@@ -123,14 +159,19 @@ struct Worker {
 pub struct PushSession {
     worker: Option<Worker>,
     transport: Transport,
+    waker: WakeSlot,
 }
 impl PushSession {
     #[cfg(test)]
     fn with_transport(transport: Transport) -> Self {
-        Self {
-            worker: None,
-            transport,
-        }
+        let mut session = Self::default();
+        session.transport = transport;
+        session
+    }
+    /// The owner should enqueue a nonblocking poll on its foreground executor.
+    /// The worker only invokes it when an unread file hint is first latched.
+    pub fn set_waker(&mut self, wake: impl Fn() + Send + Sync + 'static) {
+        *self.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(wake));
     }
     pub fn poll_hint(&mut self, cfg: &NextcloudCfg) -> bool {
         let config = PushConfig::from_cfg(cfg);
@@ -156,12 +197,7 @@ impl PushSession {
             return false;
         };
         if self.worker.is_none() {
-            let control = Arc::new(Control {
-                stop: AtomicBool::new(false),
-                hint: AtomicBool::new(false),
-                last_poll: Mutex::new(Instant::now()),
-                socket: Mutex::new(None),
-            });
+            let control = Arc::new(Control::new(self.waker.clone()));
             let (cfg, state, transport) = (config.clone(), control.clone(), self.transport.clone());
             if let Ok(thread) = std::thread::Builder::new()
                 .name("momentum-client-push".into())
@@ -319,10 +355,14 @@ fn listen(cfg: &PushConfig, endpoint: &Url, control: &Control, transport: &Trans
     if remaining.is_zero() || !control.active() {
         return false;
     }
-    let _ = stream.set_read_timeout(Some(remaining));
-    let _ = stream.set_write_timeout(Some(remaining));
-    if let Ok(mut stored) = control.socket.lock() {
-        *stored = stream.try_clone().ok();
+    let Ok(cancel_socket) = stream.try_clone() else {
+        return false;
+    };
+    {
+        let Ok(mut stored) = control.socket.lock() else {
+            return false;
+        };
+        *stored = Some(cancel_socket);
     }
     let deadline = std::cell::Cell::new(Some(until));
     let stream = PushStream {
@@ -349,15 +389,6 @@ fn listen(cfg: &PushConfig, endpoint: &Url, control: &Control, transport: &Trans
     {
         return false;
     }
-    // A clone controls timeouts on the same underlying socket and can interrupt
-    // TLS/WebSocket reads immediately when provider or native lifecycle changes.
-    if let Ok(stored) = control.socket.lock() {
-        if let Some(stream) = stored.as_ref() {
-            if stream.set_nonblocking(true).is_err() {
-                return false;
-            }
-        }
-    }
     let authentication_deadline = Instant::now() + CONNECT_BUDGET;
     deadline.set(Some(authentication_deadline));
     let mut authenticated = false;
@@ -368,17 +399,26 @@ fn listen(cfg: &PushConfig, endpoint: &Url, control: &Control, transport: &Trans
         match socket.read() {
             Ok(Message::Text(text)) => {
                 if text == "authenticated" {
-                    authenticated = true;
-                    deadline.set(None);
-                    if let Ok(stored) = control.socket.lock() {
-                        if let Some(stream) = stored.as_ref() {
-                            let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
-                        }
+                    // A blocking read wakes as soon as a frame arrives. Bound
+                    // the idle read so it also rechecks the activity lease.
+                    // Explicit cancellation shuts down this same socket.
+                    let Ok(stored) = control.socket.lock() else {
+                        break;
+                    };
+                    let Some(stream) = stored.as_ref() else {
+                        break;
+                    };
+                    if stream.set_read_timeout(Some(IDLE_IO_TIMEOUT)).is_err()
+                        || stream.set_write_timeout(Some(IDLE_IO_TIMEOUT)).is_err()
+                    {
+                        break;
                     }
+                    deadline.set(None);
+                    authenticated = true;
                 } else if text.starts_with("err:") {
                     break;
                 } else if authenticated && text == "notify_file" {
-                    control.hint.store(true, Ordering::Release);
+                    control.notify_file();
                 }
             }
             Ok(Message::Close(_)) => break,
@@ -392,10 +432,7 @@ fn listen(cfg: &PushConfig, endpoint: &Url, control: &Control, transport: &Trans
                 if matches!(
                     error.kind(),
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                std::thread::sleep(Duration::from_millis(50));
-            }
+                ) => {}
             Err(_) => break,
         }
     }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -503,23 +504,22 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
         if (savingPower()) repository.read { stopNextcloudPush() }
         if (settings.provider == SyncProvider.LibreSync && !savingPower()) startNearby() else stopNearby()
         if (automaticJob?.isActive != true) automaticJob = scope.launch {
+            val owner = WeakReference(this@PlatformCoordinator)
+            guarded {
+                repository.read {
+                    setNextcloudPushDelegate(object : NextcloudPushDelegate {
+                        override fun hintAvailable() {
+                            owner.get()?.signalNextcloudPush()
+                        }
+                    })
+                }
+            }
             automaticSync()
             while (isActive && foregroundRequested) {
                 // Wake at the active cadence; activity during a long idle period must
                 // shorten the next reconciliation rather than wait for an old timer.
                 delay(1_000)
-                guarded {
-                    // Selection, restore, connection saves and foreground transitions
-                    // share this admission lock. A stale tick cannot restart push after Off.
-                    control.withLock {
-                        val current = repository.settings()
-                        if (foregroundRequested && !restorePaused && current.provider == SyncProvider.Nextcloud &&
-                            current.automaticSync && !savingPower()) {
-                            val connection = vault.connection()
-                            if (connection != null && repository.read { nextcloudPushHint(connection) }) scheduleEditSync()
-                        } else repository.read { stopNextcloudPush() }
-                    }
-                }
+                guarded { pollNextcloudPush() }
                 // Push is optional: a native credential/read error above must not
                 // terminate the loop or prevent authoritative polling and reminders.
                 guarded {
@@ -528,38 +528,67 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
                     val interval = if (current.provider == SyncProvider.Nextcloud && current.automaticSync)
                         syncPollDelayMs((now - syncActivityAt).coerceAtLeast(0).toULong()).toLong() else 150_000L
                     if (now - syncAttemptAt >= interval) {
-                        syncAttemptAt = now
-                        automaticSync()
-                        reconcileReminders()
+                        val attempted = control.withLock {
+                            if (exchange?.job?.isCompleted == false) return@withLock false
+                            syncAttemptAt = now
+                            automaticSyncLocked()
+                            true
+                        }
+                        if (attempted) reconcileReminders()
                     }
                 }
             }
         }
     }
 
+    private fun signalNextcloudPush() {
+        scope.launch { guarded { pollNextcloudPush() } }
+    }
+
+    private suspend fun pollNextcloudPush() {
+        // Serialize push admission with provider selection, restore, connection
+        // saves and foreground transitions.
+        control.withLock {
+            val current = repository.settings()
+            if (foregroundRequested && !restorePaused && current.provider == SyncProvider.Nextcloud &&
+                current.automaticSync && !savingPower()) {
+                val connection = vault.connection()
+                if (connection != null && repository.read { nextcloudPushHint(connection) }) scheduleEditSync()
+            } else repository.read { stopNextcloudPush() }
+        }
+    }
+
     private fun scheduleEditSync() {
         if (!foregroundRequested || savingPower() || debounceJob?.isActive == true) return
         debounceJob = scope.launch {
-            delay(syncEditDelayMs().toLong())
-            // Edits made during exchange retain a follow-up deadline until it drains.
-            while (isActive && control.withLock { exchange?.job?.isCompleted == false }) {
-                delay(syncEditDelayMs().toLong())
+            guarded {
+                while (isActive) {
+                    val (running, remaining) = control.withLock {
+                        val active = exchange?.job?.takeUnless { it.isCompleted }
+                        val elapsedMs = (SystemClock.elapsedRealtime() - syncAttemptAt).coerceAtLeast(0).toULong()
+                        val waitMs = syncFirstEditDelayMs(elapsedMs)
+                        if (active == null && waitMs == 0uL) {
+                            debounceJob = null
+                            automaticSyncLocked()
+                            return@guarded
+                        }
+                        active to waitMs
+                    }
+                    if (running != null) running.join() else delay(remaining.toLong())
+                }
             }
-            val current = coroutineContext[Job]
-            control.withLock { if (debounceJob === current) debounceJob = null }
-            automaticSync()
         }
     }
 
     private suspend fun automaticSync() = guarded {
-        control.withLock {
-            val settings = repository.settings()
-            if (!foregroundRequested || restorePaused || savingPower() || !settings.automaticSync) return@withLock
-            if (settings.provider == SyncProvider.Nextcloud && vault.connection() != null) {
-                syncAttemptAt = SystemClock.elapsedRealtime()
-                startNextcloud(false, 120_000uL)
-            }
-            // The Rust LibreSync scheduler owns periodic/exchange debounce while running.
+        control.withLock { automaticSyncLocked() }
+    }
+
+    private suspend fun automaticSyncLocked() {
+        val settings = repository.settings()
+        if (!foregroundRequested || restorePaused || savingPower() || !settings.automaticSync) return
+        if (settings.provider == SyncProvider.Nextcloud && vault.connection() != null) {
+            startNextcloud(false, 120_000uL)
         }
     }
 
@@ -578,6 +607,7 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
             vault.saveConnection(connection)
         }
         val token = SyncCancellation()
+        if (!test) syncAttemptAt = SystemClock.elapsedRealtime()
         val job = scope.async {
             mutable.update { it.copy(syncing = true, information = null) }
             try {

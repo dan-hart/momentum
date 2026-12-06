@@ -61,10 +61,9 @@ impl PausedDav {
                 let task = Task::new(&format!("Benchmark task {i}"), INBOX_PROJECT_ID);
                 file.state.task.insert(&task.id.clone(), task);
             }
-            let response = momentum_sync::encode(&file, encrypted, encrypted.then_some("fixture-key")).unwrap();
+            let mut response = momentum_sync::encode(&file, encrypted, encrypted.then_some("fixture-key")).unwrap();
+            let mut revision = 0;
             let mut request_count = 0;
-            // The size a HEAD reports: the last upload's, or the served file's before one.
-            let mut stored_len = response.len();
             while !stopped.load(Ordering::SeqCst) {
                 let (mut stream, _) = match listener.accept() {
                     Ok(pair) => pair,
@@ -97,7 +96,8 @@ impl PausedDav {
                 stream.read_exact(&mut body).unwrap();
                 if head.starts_with("PUT ") {
                     uploads.fetch_add(1, Ordering::SeqCst);
-                    stored_len = length;
+                    response = String::from_utf8(body).unwrap();
+                    revision += 1;
                 }
                 request_count += 1;
                 if request_count == request_number {
@@ -112,17 +112,14 @@ impl PausedDav {
                         return;
                     }
                 }
-                // The upload guard reads the stored size back with HEAD, so it must
-                // report the last upload's length without a body of its own.
-                // The upload guard reads the stored size back with a PROPFIND on the
-                // file, so that answer carries the last upload's length.
+                let tag = format!("\"fixture-{revision}\"");
+                let stored_len = response.len();
                 let propfind = format!(
-                    "<d:multistatus xmlns:d=\"DAV:\"><d:response><d:prop><d:getcontentlength>{stored_len}</d:getcontentlength><d:getetag>&quot;fixture&quot;</d:getetag></d:prop></d:response></d:multistatus>"
+                    "<d:multistatus xmlns:d=\"DAV:\"><d:response><d:prop><d:getcontentlength>{stored_len}</d:getcontentlength><d:getetag>&quot;fixture-{revision}&quot;</d:getetag></d:prop></d:response></d:multistatus>"
                 );
                 let conditional = head.lines().any(|line| {
-                    line.split_once(':').is_some_and(|(name, value)| {
-                        name.eq_ignore_ascii_case("if-none-match") && value.trim() == "\"fixture\""
-                    })
+                    line.split_once(':')
+                        .is_some_and(|(name, value)| name.eq_ignore_ascii_case("if-none-match") && value.trim() == tag)
                 });
                 let (status, body) = if head.starts_with("GET ") && conditional {
                     ("304 Not Modified", "")
@@ -134,7 +131,7 @@ impl PausedDav {
                     ("204 No Content", "")
                 };
                 let reply = format!(
-                    "HTTP/1.1 {status}\r\nETag: \"fixture\"\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    "HTTP/1.1 {status}\r\nETag: {tag}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = stream.write_all(reply.as_bytes());

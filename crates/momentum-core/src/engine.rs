@@ -2292,6 +2292,13 @@ impl Engine {
         self.sync_nextcloud_cancellable(settings, SyncCancellation::new())
     }
 
+    pub fn set_nextcloud_push_delegate(&self, delegate: Arc<dyn crate::NextcloudPushDelegate>) {
+        self.nextcloud_push
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_waker(move || delegate.hint_available());
+    }
+
     /// Foreground-only optional invalidation hints; all task exchange remains authoritative.
     pub fn nextcloud_push_hint(&self, settings: NextcloudSettings) -> bool {
         let cfg = momentum_sync::NextcloudCfg {
@@ -2347,7 +2354,7 @@ impl Engine {
             cancellation,
             "Sync",
             Some(total),
-            |cfg, snapshot, is_current| {
+            |cfg, snapshot, is_current, prefetched| {
                 let budget = total.saturating_sub(start.elapsed());
                 // Native stores already hold complete task data. Supply the existing
                 // compatibility field only in this detached ordinary-sync candidate;
@@ -2369,7 +2376,7 @@ impl Engine {
                         self.nextcloud_session
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
-                            .exchange_guarded(cfg, snapshot, budget, is_current)
+                            .exchange_prefetched_guarded(cfg, snapshot, budget, is_current, prefetched)
                     };
                     match settings.join() {
                         Ok(Ok(())) => {}
@@ -2401,7 +2408,7 @@ impl Engine {
             cancellation,
             "Replacement",
             None,
-            |cfg, snapshot, is_current| {
+            |cfg, snapshot, is_current, _| {
                 momentum_sync::replace_remote(cfg, snapshot, momentum_sync::DEFAULT_EXCHANGE_TIMEOUT, is_current)
             },
         )
@@ -2768,6 +2775,7 @@ impl Engine {
             &momentum_sync::NextcloudCfg,
             &mut Store,
             &(dyn Fn() -> bool + Sync),
+            Option<momentum_sync::PrefetchedDownload>,
         ) -> Result<momentum_sync::Report, momentum_sync::SyncError>,
     ) -> Result<SyncReport, CoreError> {
         if !cancellation.begin() {
@@ -2813,18 +2821,21 @@ impl Engine {
         #[cfg(feature = "p2p")]
         drop(nearby);
         let is_current = || !cancellation.is_cancelled() && self.lock().sync_generation == generation;
+        let mut prefetched = None;
         if !settings.optimized
             && idle
             && validation_budget.is_some()
             && !momentum_sync::optimized::require_optimized(&cfg, &dir).unwrap_or(true)
         {
             let budget = validation_budget.unwrap();
-            let unchanged = self
+            let check = self
                 .nextcloud_session
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .validate_unchanged_guarded(&cfg, version, etag.as_deref(), budget, &is_current);
-            if matches!(unchanged, Ok(true)) {
+                .check_idle_guarded(&cfg, version, etag.as_deref(), budget, &is_current);
+            if let Ok(momentum_sync::IdleCheck::NeedsExchange(response)) = check {
+                prefetched = response;
+            } else if matches!(check, Ok(momentum_sync::IdleCheck::Unchanged)) {
                 if let Err(error) =
                     self.exchange_nextcloud_settings(&cfg, budget.saturating_sub(start.elapsed()), &is_current)
                 {
@@ -2867,7 +2878,7 @@ impl Engine {
                 }
             })
         };
-        let result = mode.and_then(|_| run(&cfg, &mut snapshot, &is_current));
+        let result = mode.and_then(|_| run(&cfg, &mut snapshot, &is_current, prefetched));
         match result {
             Ok(r) => {
                 let mut g = self.lock();

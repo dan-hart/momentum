@@ -130,7 +130,7 @@ fn exchange_portable_inner(
     mut merge: impl FnMut(Option<&str>) -> Result<Option<String>, SyncError>,
     cached: &mut Option<CachedSettings>,
 ) -> Result<PortableExchange, SyncError> {
-    let guard = ExchangeGuard {
+    let guard: ExchangeGuard<'_> = ExchangeGuard {
         current: &is_current,
         deadline: Instant::now() + timeout,
     };
@@ -167,7 +167,7 @@ fn exchange_portable_inner(
             });
         }
         let encoded = encode_settings(text, cfg)?;
-        match upload_named(cfg, SETTINGS_FILE, &encoded, tag.as_deref(), &guard) {
+        match upload_named(cfg, SETTINGS_FILE, &encoded, tag.as_deref(), None, &guard) {
             Ok(tag) => {
                 let Some((readback, verified_tag)) = read_named(cfg, SETTINGS_FILE, &guard)? else {
                     return Err(SyncError::UploadUnverified);

@@ -11,6 +11,10 @@ mod secure;
 const MANIFEST: &str = "manifest.json";
 const ENVELOPE_FILE: &str = "key-envelope.json";
 const CHECKPOINT_INTERVAL: usize = 32;
+const BATCH_READ_WINDOW: usize = 8;
+const BATCH_PREFETCH_LIMIT: u64 = 1 << 20;
+const OBJECT_LIMIT: u64 = 512 << 20;
+type OptimizedGuard<'a> = ExchangeGuard<'a, dyn Fn() -> bool + Sync + 'a>;
 fn bad(message: &str) -> SyncError {
     SyncError::Parse(format!("optimized sync: {message}"))
 }
@@ -89,10 +93,26 @@ fn version(version: u32) -> Result<(), SyncError> {
         Ok(())
     }
 }
+fn serial_guard<'a>(guard: &'a OptimizedGuard<'_>) -> ExchangeGuard<'a> {
+    ExchangeGuard {
+        current: guard.current,
+        deadline: guard.deadline,
+    }
+}
+
 fn strong(tag: &str) -> bool {
     tag.starts_with('"') && tag.ends_with('"') && tag.len() > 2
 }
-fn read(cfg: &NextcloudCfg, name: &str, guard: &ExchangeGuard<'_>) -> Result<Option<(String, String)>, SyncError> {
+fn read(cfg: &NextcloudCfg, name: &str, guard: &OptimizedGuard<'_>) -> Result<Option<(String, String)>, SyncError> {
+    read_limited(cfg, name, guard, OBJECT_LIMIT)
+}
+
+fn read_limited(
+    cfg: &NextcloudCfg,
+    name: &str,
+    guard: &OptimizedGuard<'_>,
+    limit: u64,
+) -> Result<Option<(String, String)>, SyncError> {
     guard.retry_read(|| {
         let result = guard
             .agent()?
@@ -106,7 +126,7 @@ fn read(cfg: &NextcloudCfg, name: &str, guard: &ExchangeGuard<'_>) -> Result<Opt
                 if !strong(&tag) {
                     return Err(SyncError::UploadUnverified);
                 }
-                let body = response.body_mut().with_config().limit(512 << 20).read_to_string()?;
+                let body = response.body_mut().with_config().limit(limit).read_to_string()?;
                 guard.check()?;
                 Ok(Some((body, tag)))
             }
@@ -120,9 +140,9 @@ fn put(
     name: &str,
     body: &str,
     expected: Option<&str>,
-    guard: &ExchangeGuard<'_>,
+    guard: &OptimizedGuard<'_>,
 ) -> Result<String, SyncError> {
-    let tag = upload_named(cfg, name, body, expected, guard)?;
+    let tag = upload_named(cfg, name, body, expected, None, &serial_guard(guard))?;
     let Some((actual, actual_tag)) = read(cfg, name, guard)? else {
         return Err(SyncError::UploadUnverified);
     };
@@ -131,7 +151,7 @@ fn put(
     }
     Ok(tag)
 }
-fn ensure_collection(cfg: &NextcloudCfg, guard: &ExchangeGuard<'_>) -> Result<(), SyncError> {
+fn ensure_collection(cfg: &NextcloudCfg, guard: &OptimizedGuard<'_>) -> Result<(), SyncError> {
     let result = guard.agent()?.run(
         ureq::http::Request::builder()
             .method("MKCOL")
@@ -165,7 +185,7 @@ fn save_object<T: Serialize>(
     key: &secure::Key,
     kind: &str,
     value: &T,
-    guard: &ExchangeGuard<'_>,
+    guard: &OptimizedGuard<'_>,
 ) -> Result<Object, SyncError> {
     for _ in 0..3 {
         let mut random = [0u8; 32];
@@ -197,17 +217,40 @@ fn load_object<T: for<'de> Deserialize<'de>>(
     key: &secure::Key,
     reference: &Object,
     kind: &str,
-    guard: &ExchangeGuard<'_>,
+    guard: &OptimizedGuard<'_>,
 ) -> Result<T, SyncError> {
+    let body = object_body(cfg, key, reference, kind, guard, OBJECT_LIMIT)?;
+    decode_object(key, reference, kind, body)
+}
+
+fn object_body(
+    cfg: &NextcloudCfg,
+    key: &secure::Key,
+    reference: &Object,
+    kind: &str,
+    guard: &OptimizedGuard<'_>,
+    limit: u64,
+) -> Result<String, SyncError> {
+    guard.check()?;
     object_valid(reference, kind)?;
-    let body = if let Some(body) = key.cached(reference) {
-        body
-    } else {
-        let Some((body, _)) = read(cfg, &reference.id, guard)? else {
-            return Err(bad("manifest references a missing immutable object"));
-        };
-        body
+    if let Some(body) = key.cached(reference) {
+        if body.len() as u64 > limit {
+            return Err(ureq::Error::BodyExceedsLimit(limit).into());
+        }
+        return Ok(body);
+    }
+    let Some((body, _)) = read_limited(cfg, &reference.id, guard, limit)? else {
+        return Err(bad("manifest references a missing immutable object"));
     };
+    Ok(body)
+}
+
+fn decode_object<T: for<'de> Deserialize<'de>>(
+    key: &secure::Key,
+    reference: &Object,
+    kind: &str,
+    body: String,
+) -> Result<T, SyncError> {
     if digest(body.as_bytes()) != reference.hash {
         return Err(bad("immutable object checksum mismatch"));
     }
@@ -222,7 +265,7 @@ fn checkpoint(
     clock: &VectorClock,
     applied: &BTreeSet<String>,
     covered: Vec<String>,
-    guard: &ExchangeGuard<'_>,
+    guard: &OptimizedGuard<'_>,
 ) -> Result<Object, SyncError> {
     let mut state = state.clone();
     let mut archives = Vec::new();
@@ -261,7 +304,7 @@ fn reconstruct(
     identity: &str,
     key: &secure::Key,
     manifest: &Manifest,
-    guard: &ExchangeGuard<'_>,
+    guard: &OptimizedGuard<'_>,
 ) -> Result<(AppData, VectorClock, BTreeSet<String>), SyncError> {
     version(manifest.version)?;
     if manifest.schema > SCHEMA_VERSION {
@@ -294,8 +337,8 @@ fn reconstruct(
         }
         state.rest.insert(archive.name, archive.value);
     }
-    for reference in &manifest.batches[cp.covered.len()..] {
-        let batch: Batch = load_object(cfg, key, reference, "batch", guard)?;
+    let mut replay = |batch: Batch| {
+        guard.check()?;
         version(batch.version)?;
         for pending in batch.ops {
             if applied.insert(pending.op.id.clone()) {
@@ -303,6 +346,35 @@ fn reconstruct(
                 clock = merge_clocks(&clock, &pending.op.v);
             }
         }
+        Ok::<_, SyncError>(())
+    };
+    for window in manifest.batches[cp.covered.len()..].chunks(BATCH_READ_WINDOW) {
+        if let [reference] = window {
+            replay(load_object(cfg, key, reference, "batch", guard)?)?;
+            continue;
+        }
+        std::thread::scope(|scope| {
+            // Bound speculative memory on mobile. Read oversized batches singly,
+            // and apply every verified batch in the authenticated manifest order.
+            let workers = window
+                .iter()
+                .map(|reference| {
+                    std::thread::Builder::new().spawn_scoped(scope, move || {
+                        object_body(cfg, key, reference, "batch", guard, BATCH_PREFETCH_LIMIT)
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            for (reference, worker) in window.iter().zip(workers) {
+                let body = match worker.join().map_err(|_| bad("batch download worker panicked"))? {
+                    Err(SyncError::Http(ureq::Error::BodyExceedsLimit(_))) => {
+                        object_body(cfg, key, reference, "batch", guard, OBJECT_LIMIT)?
+                    }
+                    result => result?,
+                };
+                replay(decode_object(key, reference, "batch", body)?)?;
+            }
+            Ok::<_, SyncError>(())
+        })?;
     }
     Ok((state, clock, applied))
 }
@@ -312,7 +384,7 @@ pub fn exchange_guarded(
     cfg: &NextcloudCfg,
     store: &mut Store,
     timeout: Duration,
-    is_current: impl Fn() -> bool,
+    is_current: impl Fn() -> bool + Sync,
 ) -> Result<Report, SyncError> {
     Session::default().exchange_guarded(cfg, store, timeout, is_current)
 }
@@ -321,9 +393,9 @@ fn exchange_inner(
     cfg: &NextcloudCfg,
     store: &mut Store,
     timeout: Duration,
-    is_current: impl Fn() -> bool,
+    is_current: impl Fn() -> bool + Sync,
 ) -> Result<Report, SyncError> {
-    let guard = ExchangeGuard {
+    let guard = OptimizedGuard {
         current: &is_current,
         deadline: Instant::now() + timeout,
     };
@@ -366,7 +438,7 @@ fn exchange_inner(
             }
             // Only the winner of the first manifest CAS bootstraps. Losing initializers
             // retry from the new optimized manifest, never from this stale legacy copy.
-            let (state, clock, applied) = match download_validated(cfg, &guard, None)? {
+            let (state, clock, applied) = match download_validated(cfg, &serial_guard(&guard), None)? {
                 Download::File(file, ..) => {
                     let mut state = file.state;
                     for (name, value) in [("archiveYoung", file.archive_young), ("archiveOld", file.archive_old)] {
@@ -542,7 +614,7 @@ impl Session {
         cfg: &NextcloudCfg,
         store: &mut Store,
         timeout: Duration,
-        is_current: impl Fn() -> bool,
+        is_current: impl Fn() -> bool + Sync,
     ) -> Result<Report, SyncError> {
         let result = exchange_inner(self, cfg, store, timeout, is_current);
         if result.is_err() {
@@ -556,7 +628,7 @@ impl Session {
         cfg3: &NextcloudCfg,
         identity: &str,
         initialized: bool,
-        guard: &ExchangeGuard<'_>,
+        guard: &OptimizedGuard<'_>,
     ) -> Result<secure::Key, SyncError> {
         let fingerprint = digest(&serde_json::to_vec(&(identity, &cfg.password, &cfg.encrypt_key)).unwrap());
         match read(cfg3, ENVELOPE_FILE, guard)? {
@@ -617,9 +689,9 @@ pub fn copy_collection_guarded(
     cfg: &NextcloudCfg,
     target_folder: &str,
     timeout: Duration,
-    is_current: impl Fn() -> bool,
+    is_current: impl Fn() -> bool + Sync,
 ) -> Result<FolderMigrationReport, SyncError> {
-    let guard = ExchangeGuard {
+    let guard = OptimizedGuard {
         current: &is_current,
         deadline: Instant::now() + timeout,
     };

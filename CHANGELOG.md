@@ -6,16 +6,21 @@ All notable changes to Momentum are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-11-24
+## [0.5.0] - 2026-12-06
 
 ### Added
 - Reopen and verify saved backups, and keep a recovery copy when replacing tasks.
 - Show where a task matched a search, with an excerpt from the matching field.
 - Add reproducible startup measurements and forced-relaunch persistence checks.
+- Review completed work in the optional Accomplishments charts.
+- Erase task data or app settings on this device from Data & Backups.
+- Create, edit, and organize tasks from the desktop `mo` command.
 
 ### Changed
 - Show Nextcloud changes waiting to sync and keep task save failures in the editor with a retry action.
 - Prepare capture input earlier and move focus to a nearby task after completing, moving, or deleting a row.
+- Send quiet LibreSync edits immediately and keep follow-up edits queued during an exchange.
+- Start Nextcloud edits and file notifications sooner, with fewer WebDAV requests and faster catch-up for optimized folders.
 
 ## [0.4.23] - 2026-11-15
 

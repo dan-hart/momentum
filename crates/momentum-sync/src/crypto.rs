@@ -14,6 +14,23 @@ const IV: usize = 12;
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 static KEYS: Mutex<Option<HashMap<(String, Vec<u8>), [u8; 32]>>> = Mutex::new(None);
 
+#[cfg(test)]
+thread_local! {
+    static DECRYPTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn decryption_count() -> usize {
+    DECRYPTIONS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+pub(super) fn forget_fixture_keys(password: &str) {
+    if let Some(keys) = KEYS.lock().unwrap().as_mut() {
+        keys.retain(|(key, _), _| key != password);
+    }
+}
+
 fn derive(password: &str, salt: &[u8]) -> Result<[u8; 32], String> {
     let cache_key = (password.to_string(), salt.to_vec());
     if let Some(k) = KEYS.lock().unwrap().get_or_insert_with(HashMap::new).get(&cache_key) {
@@ -59,6 +76,8 @@ pub enum DecryptError {
 }
 
 pub fn decrypt(data: &str, password: &str) -> Result<String, DecryptError> {
+    #[cfg(test)]
+    DECRYPTIONS.with(|count| count.set(count.get() + 1));
     let buf = B64
         .decode(data.trim())
         .map_err(|e| DecryptError::Damaged(e.to_string()))?;

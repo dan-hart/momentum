@@ -1,5 +1,279 @@
 # Momentum progress and handoff
 
+## 2026-12-06 Sync improvements on the 0.5.0 release branch
+
+- Ported the four native client changes and shared sync changes onto
+  `task/0.5.0` at the `2fd88a8` base. The integration preserves the
+  device-only reset and cancellation behavior.
+- B-213 rotates validators for consecutive legacy task writes. The
+  isolated Nextcloud 32.0.15 rapid fixture saved all nine edits on the
+  peer and verified collection cleanup. The 281 macOS Swift package
+  tests passed.
+
+## 2026-12-06 Real Nextcloud transport measurements
+
+- F-025/F-075 and B-213 in dirty `task/sync-benchmarks` based on `4db4338`.
+  [Nine-edit before/after runs](SYNC-PERFORMANCE.md#isolated-nextcloud-32015-results)
+  on an isolated Nextcloud 32.0.15 server measured 1.25–1.45× faster
+  transfer and persistence. Each candidate removed nine GETs.
+  All eight runs verified the saved edits and collection deletion.
+- Rapid edits exposed a 304 for a changed file after a same-second
+  overwrite. Direct WebDAV requests verified the reused validator.
+  RocketNAS, TLS and rapid-case remediation remain open.
+
+## 2026-12-06 Nextcloud follow-ups after an active exchange
+
+- F-025/F-075 and B-212 in dirty `task/sync-benchmarks` based on
+  `4db4338`. All four clients count time spent in the active exchange
+  toward the 750 ms start-to-start coalescing window.
+- The shared Release workspace suite passed. Linux passed 140 GTK
+  tests, macOS passed 272 Swift package tests, iOS passed 39 sync state
+  tests and eight simulator
+  transport checks with the hosted TLS case skipped, and Android built
+  successfully and passed 12 focused instrumentation tests.
+- [Queued edit measurement](SYNC-PERFORMANCE.md#nextcloud-edits-queued-during-an-exchange)
+  measured 1.80–1.87× from edit to durable peer visibility across the
+  four runtimes, saving 750–777 ms in the controlled workload. The
+  fixture verifies that the follow-up remains
+  queued during the first commit and is present after reopening the
+  reader's store.
+
+## 2026-12-06 Nextcloud push on a settled connection
+
+- F-025/F-075 and B-211 in dirty `task/sync-benchmarks` based on
+  `4db4338`. The shared push worker blocks on an idle socket with a
+  250 ms timeout. Native invalidation closes the socket immediately.
+- [Before/after timing](SYNC-PERFORMANCE.md#nextcloud-push-with-bounded-blocking-reads)
+  reached 34.42× on Linux, 20.98× on macOS, 22.87× on Android,
+  and 12.14–12.72× on iOS in the settled foreground fixture. iOS
+  repeated the comparison against the previous polling worker.
+- The shared Release workspace suite passed on macOS, including 235
+  engine and 88 sync tests. The Release sync suite also passed on Linux. The iOS
+  simulator and Android emulator passed all 14 push tests. Tests cover
+  authentication, cancellation after idle timeouts and incomplete-frame
+  lease expiry. Hosted Nextcloud and native end-to-end timing remain open.
+
+## 2026-12-06 Automatic LibreSync edit delivery
+
+- F-026 and B-210 in dirty `task/sync-benchmarks` based on `4db4338`.
+  The shared scheduler starts quiet edits at the first eligible deadline.
+  Bursts retain five-second start spacing. Edits made during an exchange
+  stay eligible for a follow-up. iOS uses the core deadline for routine edits.
+- [Five before/after edits per runtime](SYNC-PERFORMANCE.md#automatic-libresync-edit-timing)
+  reached 33.60× on Linux, 53.16× on macOS, 55.44× on the iOS simulator
+  and 26.70× on the Android emulator. These timings cover the active core
+  scheduler through a verified reader commit with pinned LibreSync 0.6.0.
+  Physical-network and background delivery still need verification.
+- The shared Release Rust suite, 140 Linux GTK tests, 272 macOS Swift
+  package tests, 38 iOS sync state tests, and 12 focused Android
+  instrumentation tests passed. Eight iOS simulator transport tests passed.
+  The hosted TLS case was skipped.
+
+## 2026-12-06 Server-side notification and concurrent reader
+
+- F-025/F-075 benchmark follow-up in dirty `task/sync-benchmarks` based
+  on `4db4338`. The fixture now supports sending the TLS hint when the
+  WebDAV mock stores the upload, so reader and writer commits can overlap.
+  It records edit-to-emission, push detection and reader save times.
+- [Overlapping before/after runs](SYNC-PERFORMANCE.md#server-side-push-with-overlapping-syncsession-exchanges)
+  measured 17.46× on Linux, 15.88× on macOS and 16.40× on Android.
+  iOS measured 9.95–10.23× when the hint followed a fresh TLS connection,
+  and 8.80× in the settled-connection pair.
+- Disabling TCP send coalescing on the iOS fixture server changed the
+  controlled median from 151 to 156 ms. The option is confined to the
+  benchmark fixture. Native end-to-end and hosted measurements remain
+  open.
+- The Release sync suite passed all 87 regular tests. The benchmark
+  pairs also verified that the reader's task remained present after
+  reopening its store.
+
+## 2026-12-06 Immediate idle Nextcloud exchanges
+
+- F-025/F-075 and B-209 in dirty `task/sync-benchmarks` based on `4db4338`.
+  The 25 ms timer is removed for quiet exchanges. Recent exchanges and
+  queued follow-ups retain the 750 ms window. The legacy restart cache
+  keeps its atomic replacement and restart validation, with task
+  durability handled by the existing store transaction.
+- [Combined before/after timing](SYNC-PERFORMANCE.md#immediate-idle-nextcloud-exchanges)
+  includes the durable local edit, verified upload, authenticated hint,
+  and durable reader exchange.
+- Relative to `4db4338`, the fixture measured 17.35× on Linux, 15.62× on
+  macOS and 16.57× on Android. Four serial iOS simulator runs measured
+  7.94–10.69× against a fresh reference, with two runs over 10×.
+- The shared Release Rust suite passed, including 234 engine, 27 store
+  and 87 sync tests. Linux passed 140 GTK tests, macOS passed 272 Swift
+  package tests, iOS passed 38 Nextcloud state and eight simulator transport
+  tests with the hosted TLS case skipped, and Android passed 12 focused
+  instrumentation tests. Hosted end-to-end timing remains open.
+
+## 2026-12-06 Durable Nextcloud edit through a push hint
+
+- F-025/F-075 benchmark against clean production sources at `4db4338`
+  and the dirty `task/sync-benchmarks` worktree. Seven paired samples per
+  runtime cover a durable writer edit, verified upload, an actual TLS
+  hint and a durable reader exchange. All four saved one GET per edit.
+- The first comparison reaches 14.09× on Linux and 10.03× on the Android
+  emulator. macOS reaches 9.87× and the iOS simulator reaches 7.22×.
+  [Combined measurements and scope](SYNC-PERFORMANCE.md#durable-nextcloud-edit-through-a-push-hint).
+- Reversing the order of the borderline comparisons gave 9.39× on
+  macOS and 10.44× on Android. All benchmark runs verified the reader's
+  stored task after reopening.
+- The fixture models the native timer intervals and uses isolated
+  loopback services. Native end-to-end scheduling, hosted WebDAV and
+  the full 10× objective remain unverified.
+
+## 2026-12-06 Authenticated Nextcloud push wake
+
+- F-025/F-075 and B-208 in dirty `task/sync-benchmarks` based on `4db4338`.
+  All four native clients can react when an authenticated file hint first
+  becomes available. The foreground timer still catches missed wakes.
+  Provider, foreground and power admission checks still apply.
+- [Push wake timing](SYNC-PERFORMANCE.md#authenticated-nextcloud-push-wake)
+  isolates the first WebSocket hint after authentication. Hosted push and
+  full native edit-to-peer latency remain open.
+- The median first-hint wake improved 14.34–17.07× across the four runtimes.
+  Linux passed 140 GTK tests, and macOS passed 272 Swift package tests.
+  The iOS app built and passed 38 Nextcloud state tests, including a wake
+  before advancing the control timer. Eight simulator transport tests
+  passed with the hosted TLS case skipped. Android passed the JVM build
+  and 12 focused instrumentation tests.
+- The shared Release Rust suite passed, including 234 engine and 87 sync
+  tests. The push tests exercise authenticated wake, rate limiting,
+  timer fallback, cancellation, and rejection of untrusted connections.
+
+## 2026-12-06 Apple store transaction flushes
+
+- F-002/F-075 and B-207 in dirty `task/sync-benchmarks` based on `4db4338`.
+  The phase benchmark identified durable local edits as a material part of
+  the remaining Apple latency. Apple transaction members now use ordinary
+  file sync before the existing full directory flushes for each phase.
+  The journal format and commit checkpoints are unchanged.
+- [Phase and grouped-flush timings](SYNC-PERFORMANCE.md#isolated-edit-phase-timing)
+  use disposable stores and synthetic WebDAV delay. Process-interruption
+  tests exercise rollback and commit checkpoints. Sudden power loss and
+  hosted WebDAV timing remain unverified.
+- In serial comparisons, the new flush policy lowered peer visibility
+  medians from 288 to 193 ms on macOS and from 288 to 198 ms on the iOS
+  simulator. The Release Rust suite passed, including 234 engine, 27 store
+  and 85 sync tests. Linux also passed 27 store tests. macOS passed 272
+  package tests on rerun after an updater timeout in the initial run.
+  iOS passed eight simulator transport tests with one hosted TLS skip.
+
+## 2026-12-06 Isolated Nextcloud edits
+
+- F-025/F-075 and B-206 in dirty `task/sync-benchmarks` based on `4db4338`.
+  An isolated local edit can start after 25 ms on all four platforms.
+  Edits near an exchange and queued follow-ups still coalesce for 750 ms.
+- The same Release binaries compared both windows with 60 ms of synthetic
+  GET delay. Median time to peer visibility improved 3.71–9.09×.
+  Relative to `4db4338`, Linux passed 10× in this fixture. macOS, iOS and
+  Android remain below the goal. Native push delivery and hosted WebDAV
+  timing remain open. [Benchmark](SYNC-PERFORMANCE.md#isolated-nextcloud-edit-timing).
+- Linux passed 140 GTK tests, and macOS passed 272 Swift package tests.
+  iOS passed 37 Nextcloud state tests and eight simulator transport tests,
+  with the hosted TLS test skipped. Android passed the JVM build and 12
+  focused API 36 ARM64 instrumentation tests.
+
+## 2026-12-06 Warm legacy Nextcloud writes
+
+- F-025/F-075 and B-205 in dirty `task/sync-benchmarks` based on `4db4338`.
+  A writer with a matching in-memory baseline can send the verified
+  conditional upload immediately. Conflicts still fetch and rebase.
+- The release fixture saved one GET per edit and 55–63 ms from the median
+  publication time on macOS, Linux, the iOS simulator and the Android
+  emulator at 60 ms of injected GET delay.
+  [Before and after](SYNC-PERFORMANCE.md#warm-legacy-nextcloud-writes).
+- The Release Rust suite passed for the engine, sync providers, UniFFI and
+  `mo`, including 233 engine and 85 Nextcloud/sync unit tests.
+- The fixture includes the 750 ms edit window and wakes the reader
+  immediately after publication. Native wake, authenticated hosted
+  performance and the 10× goal remain open.
+
+## 2026-12-06 Legacy Nextcloud edit to peer visibility
+
+- F-025/F-075 in dirty `task/sync-benchmarks` based on `4db4338`. A
+  two-engine fixture times a durable local edit through the 750 ms
+  coalescing window, verified publication, and receiver visibility. It
+  uses 60 ms of injected delay per GET. See the
+  [four-runtime comparison](SYNC-PERFORMANCE.md#legacy-nextcloud-edit-to-peer-visibility).
+- All eight release runs passed on macOS, Linux, the iOS simulator and the
+  Android emulator. GETs fell from 27 to 18 in each pair, and peer visibility
+  medians improved by 3–13%.
+- The fixture wakes the reader immediately. The native notification and
+  reconciliation path needs separate timing. macOS, Linux and Android
+  route received push hints through the edit coalescer. iOS starts
+  reconciliation when the hint is observed and no exchange is active.
+  Native wake latency and authenticated hosted WebDAV remain open.
+
+## 2026-12-06 Encrypted legacy sync after restart
+
+- F-025/F-075 and B-204 in dirty `task/sync-benchmarks` based on `4db4338`.
+  The conditional GET makes a superseded persisted snapshot unnecessary.
+  Decryptions fell from two to one and the median fell by 20–34% across the
+  four runtimes with 60 ms of injected GET delay. The authenticated unchanged
+  path still validates the saved ciphertext, including password and revision.
+- The release transport tests cover a changed encrypted snapshot, a wrong
+  password, a corrupt sidecar, and pending edits after restart. See the
+  [matched cold restart benchmark](SYNC-PERFORMANCE.md#encrypted-legacy-sync-after-restart).
+  This is a provider benchmark with synthetic latency. Hosted WebDAV and the
+  broader 10× goal remain open.
+
+- Release Rust tests passed for the shared engine, providers, UniFFI and `mo`.
+  macOS passed 272 Swift package tests and Linux passed 140 GTK tests. iOS
+  26.5 passed eight simulator transport cases with the hosted TLS case
+  skipped. Android passed its JVM build and 12 focused API 36 ARM64
+  instrumentation cases. Android app APK SHA-256
+  `f9d3b12f9089d1630a05868c7374c244619595833b00db3737cba5a97e7bc2c4`.
+  Test APK SHA-256
+  `f6e29a3f59faf81656326d6eadcbd021e68ed6ed858b715e19f84550609edf8a`.
+
+## 2026-12-06 Optimized Nextcloud catch-up
+
+- F-075/B-203 in dirty `task/sync-benchmarks` based on `4db4338`. Concurrent
+  reads lowered the median for a checkpoint plus 31 batches by 4.45× on
+  macOS, 5.04× on Linux, 3.70× on iOS, and 4.77× on Android at 60 ms of
+  simulated delay per GET. All exchanges used 34 GETs. See the
+  [matched cold catch-up benchmark](SYNC-PERFORMANCE.md#optimized-nextcloud-cold-catch-up).
+- Release tests reproduced the serial reader and verified overlapping fetches,
+  manifest-order replay, and fallback for oversized batches. This scope
+  covers reconstruction of the opt-in optimized format. Hosted WebDAV and
+  the 10× goal remain open.
+
+- The release regression suite passed for the shared engine, sync providers,
+  UniFFI, and `mo`. The macOS Swift suite passed 272 tests and the Linux GTK
+  suite passed 140 tests. The iOS 26.5 simulator transport suite passed eight tests
+  and skipped the hosted TLS case. Android built both Debug APKs, passed JVM
+  tests, and reported 12 passing transport and migration instrumentation
+  tests on the API 36 ARM64 4 KiB emulator. The app APK SHA-256 was
+  `9b3b277b86837e63aaa3af5d78b6c937384b16b579930315e20c1af73ea40260`
+  and the test APK SHA-256 was
+  `f6e29a3f59faf81656326d6eadcbd021e68ed6ed858b715e19f84550609edf8a`.
+
+## 2026-12-06 Sync latency on four platforms
+
+- F-025/F-026/F-075 and B-201/B-202 in dirty `task/sync-benchmarks` based on
+  `4db4338`. The paired LibreSync benchmark reached 10× on macOS, Linux and iOS
+  in the listed run, and 9.3× on Android. Legacy Nextcloud changed polls used one
+  GET instead of two, with a shorter median on all four platforms at 60 ms of
+  injected GET latency. Loopback results varied.
+- macOS Release Rust tests covered the shared core, both providers, UniFFI, and
+  `mo`. macOS Debug app build and 272 Swift package tests passed, including the
+  opt-in bidirectional bridge on the serial rerun. Linux passed 140 GTK tests in
+  the isolated ARM64 VM using Xvfb. The iOS Debug simulator app built and the
+  iOS 26.5 transport lane passed eight cases, with hosted TLS skipped.
+- Android Debug application, instrumentation APK and JVM tests passed. Twelve
+  focused instrumentation cases were reported on the API 36 ARM64 emulator.
+  The isolated API 37/API 36 LibreSync fixture passed with five converged tasks
+  and Keystore reopen. The emulators use 16 KiB and 4 KiB pages respectively.
+  App APK SHA-256 `22bbe5fc53d55dd5255b7392ae731ae11a162a9fb85675ad604328b7db54aa15`.
+  Test APK SHA-256 `f6e29a3f59faf81656326d6eadcbd021e68ed6ed858b715e19f84550609edf8a`.
+- The [benchmark commands and results](SYNC-PERFORMANCE.md#2026-12-06-before-and-after-on-four-platforms)
+  include the isolated LibreSync socket experiment and the baseline for cold
+  optimized Nextcloud catch-up. Applying the socket fix to a reproducibly pinned
+  dependency and accelerating Nextcloud further remain open. The lab results
+  cover simulator, emulator and VM runtimes. Physical-device peer discovery and
+  hosted WebDAV timing remain open.
+
 ## 2026-12-01 — Accomplishments CI compatibility (F-085, B-198)
 
 - Fix the project-filter name resolution reported by hosted Xcode 26.6 and

@@ -27,8 +27,29 @@ fn add(store: &mut Store, title: &str) {
         bottom: true,
     });
 }
+
 #[test]
-fn pending_edits_validate_baseline_without_redownloading_and_still_publish() {
+fn successive_legacy_writes_use_distinct_modification_times() {
+    let dav = MockDav::start();
+    let cfg = cfg(&dav);
+    let (mut store, _dir) = fixture();
+    let mut session = SyncSession::default();
+    for (n, title) in ["first", "second", "third"].into_iter().enumerate() {
+        add(&mut store, title);
+        session
+            .exchange_guarded(&cfg, &mut store, DEFAULT_EXCHANGE_TIMEOUT, || true)
+            .unwrap();
+        let headers = dav.last_put_headers.lock().unwrap();
+        let mtime = headers
+            .get("x-oc-mtime")
+            .expect("legacy upload supplies a modification time")
+            .parse::<u64>()
+            .unwrap();
+        assert_eq!(mtime % 2, (n as u64 + 1) % 2);
+    }
+}
+#[test]
+fn pending_edits_publish_against_a_warm_baseline_without_a_get() {
     let dav = MockDav::start();
     let cfg = cfg(&dav);
     let (mut store, _dir) = fixture();
@@ -38,12 +59,14 @@ fn pending_edits_validate_baseline_without_redownloading_and_still_publish() {
         .exchange_guarded(&cfg, &mut store, DEFAULT_EXCHANGE_TIMEOUT, || true)
         .unwrap();
     dav.downloaded_bytes.store(0, Ordering::SeqCst);
+    let gets = dav.gets.load(Ordering::SeqCst);
     add(&mut store, "second");
     let report = session
         .exchange_guarded(&cfg, &mut store, DEFAULT_EXCHANGE_TIMEOUT, || true)
         .unwrap();
     assert!(report.uploaded);
-    assert_eq!(dav.not_modified.load(Ordering::SeqCst), 1);
+    assert!(!report.downloaded);
+    assert_eq!(dav.gets.load(Ordering::SeqCst), gets);
     assert_eq!(dav.downloaded_bytes.load(Ordering::SeqCst), 0);
     let (remote, _) = download(&cfg).unwrap().unwrap();
     assert_eq!(remote.state.task.entities.len(), 2);
@@ -71,7 +94,7 @@ fn restart_reuses_an_exact_persisted_remote_baseline_with_pending_edits() {
     assert_eq!(remote.state.task.entities.len(), 2);
 }
 #[test]
-fn a_conflict_after_conditional_read_refetches_before_retrying() {
+fn a_conflict_on_a_warm_baseline_fetches_before_retrying() {
     let dav = MockDav::start();
     let cfg = cfg(&dav);
     let (mut store, _dir) = fixture();
@@ -83,10 +106,11 @@ fn a_conflict_after_conditional_read_refetches_before_retrying() {
     add(&mut store, "second");
     dav.fail_next_put.store(true, Ordering::SeqCst);
     dav.downloaded_bytes.store(0, Ordering::SeqCst);
+    let gets = dav.gets.load(Ordering::SeqCst);
     session
         .exchange_guarded(&cfg, &mut store, DEFAULT_EXCHANGE_TIMEOUT, || true)
         .unwrap();
-    assert_eq!(dav.not_modified.load(Ordering::SeqCst), 1);
+    assert_eq!(dav.gets.load(Ordering::SeqCst), gets + 1);
     assert!(dav.downloaded_bytes.load(Ordering::SeqCst) > 0);
     assert!(store.pending.is_empty());
 }
@@ -270,6 +294,37 @@ fn remote_replacement_rebases_pending_on_the_new_snapshot() {
     titles.sort();
     assert_eq!(titles, ["pending", "replaced remotely"]);
 }
+
+#[test]
+fn a_deleted_remote_preserves_the_local_bootstrap_snapshot() {
+    let dav = MockDav::start();
+    let cfg = cfg(&dav);
+    let (mut store, _dir) = fixture();
+    let mut session = SyncSession::default();
+    add(&mut store, "original");
+    session
+        .exchange_guarded(&cfg, &mut store, DEFAULT_EXCHANGE_TIMEOUT, || true)
+        .unwrap();
+
+    let path = "/remote.php/dav/files/u/legacy/sync-data.json";
+    dav.remove(path);
+    let gets = dav.gets.load(Ordering::SeqCst);
+    store.state.rest.insert("localFixture".into(), serde_json::json!(true));
+    add(&mut store, "pending");
+    assert!(
+        session
+            .exchange_guarded(&cfg, &mut store, DEFAULT_EXCHANGE_TIMEOUT, || true)
+            .unwrap()
+            .uploaded
+    );
+
+    assert_eq!(dav.gets.load(Ordering::SeqCst), gets + 1);
+    let (remote, _) = download(&cfg).unwrap().unwrap();
+    assert_eq!(remote.state.rest["localFixture"], true);
+    assert_eq!(remote.state.task.entities.len(), 2);
+    assert!(store.pending.is_empty());
+}
+
 #[test]
 fn per_request_remaining_deadline_bounds_a_stalled_reused_connection() {
     use std::net::TcpListener;
@@ -630,4 +685,92 @@ fn durable_configuration_binding_never_becomes_a_fast_secret_oracle() {
         SyncSession::default().exchange_guarded(&wrong_key, &mut store, DEFAULT_EXCHANGE_TIMEOUT, || true),
         Err(SyncError::WrongEncryptionPassword)
     ));
+}
+
+#[test]
+fn restart_with_a_changed_remote_decrypts_only_the_new_snapshot() {
+    let dav = MockDav::start();
+    let cfg = NextcloudCfg {
+        encrypt_key: Some("superseded baseline fixture".into()),
+        ..cfg(&dav)
+    };
+    let (mut writer, _writer_dir) = fixture();
+    let (mut reader, _reader_dir) = fixture();
+    let mut publisher = SyncSession::default();
+    add(&mut writer, "Before restart");
+    publisher
+        .exchange_guarded(&cfg, &mut writer, DEFAULT_EXCHANGE_TIMEOUT, || true)
+        .unwrap();
+    SyncSession::default()
+        .exchange_guarded(&cfg, &mut reader, DEFAULT_EXCHANGE_TIMEOUT, || true)
+        .unwrap();
+    add(&mut writer, "New edit");
+    publisher
+        .exchange_guarded(&cfg, &mut writer, DEFAULT_EXCHANGE_TIMEOUT, || true)
+        .unwrap();
+
+    let before = crypto::decryption_count();
+    let report = SyncSession::default()
+        .exchange_guarded(&cfg, &mut reader, DEFAULT_EXCHANGE_TIMEOUT, || true)
+        .unwrap();
+    assert!(report.downloaded && !report.uploaded);
+    assert_eq!(reader.state.task.ids, writer.state.task.ids);
+    assert_eq!(
+        crypto::decryption_count() - before,
+        1,
+        "a superseded baseline was decrypted"
+    );
+}
+
+#[test]
+#[ignore = "release timing for an encrypted legacy exchange after restart"]
+fn benchmark_v2_cold_changed_snapshot() {
+    let dav = MockDav::start();
+    let key = "cold changed legacy benchmark key";
+    let cfg = NextcloudCfg {
+        encrypt_key: Some(key.into()),
+        ..cfg(&dav)
+    };
+    let (mut writer, _writer_dir) = fixture();
+    let (mut reader, _reader_dir) = fixture();
+    let mut publisher = SyncSession::default();
+    for index in 0..10_000 {
+        let task = Task::new(&format!("Cold restart task {index}"), INBOX_PROJECT_ID);
+        writer.state.task.insert(&task.id.clone(), task);
+    }
+    publisher
+        .exchange_guarded(&cfg, &mut writer, DEFAULT_EXCHANGE_TIMEOUT, || true)
+        .unwrap();
+    SyncSession::default()
+        .exchange_guarded(&cfg, &mut reader, DEFAULT_EXCHANGE_TIMEOUT, || true)
+        .unwrap();
+    reader.save().unwrap();
+
+    let mut samples = Vec::new();
+    let mut decryptions = Vec::new();
+    for sample in 0..5 {
+        dav.get_delay_ms.store(0, Ordering::SeqCst);
+        add(&mut writer, &format!("New change {sample}"));
+        publisher
+            .exchange_guarded(&cfg, &mut writer, DEFAULT_EXCHANGE_TIMEOUT, || true)
+            .unwrap();
+        reader = Store::load(reader.dir().to_path_buf());
+        dav.get_delay_ms.store(60, Ordering::SeqCst);
+        crypto::forget_fixture_keys(key);
+        let before = crypto::decryption_count();
+        let start = Instant::now();
+        let report = SyncSession::default()
+            .exchange_guarded(&cfg, &mut reader, DEFAULT_EXCHANGE_TIMEOUT, || true)
+            .unwrap();
+        samples.push(start.elapsed().as_micros());
+        decryptions.push(crypto::decryption_count() - before);
+        assert!(report.downloaded && !report.uploaded);
+        assert_eq!(reader.state.task.ids, writer.state.task.ids);
+        reader.save().unwrap();
+    }
+    samples.sort_unstable();
+    eprintln!(
+        "v2 cold changed median_us={} samples_us={samples:?} decryptions={decryptions:?}",
+        samples[2]
+    );
 }

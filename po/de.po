@@ -5147,3 +5147,23 @@ msgstr[1] "{} Aufgaben erledigt"
 
 msgid "Show more"
 msgstr "Mehr anzeigen"
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Create, edit, and organize tasks from the desktop command line."
+msgstr "Aufgaben über die Desktop-Befehlszeile erstellen, bearbeiten und organisieren."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Deliver quiet LibreSync edits immediately and use fewer Nextcloud requests."
+msgstr "Einzelne Änderungen mit LibreSync sofort übertragen und weniger Nextcloud-Anfragen senden."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Erase task data or app settings on this device from Data and Backups."
+msgstr "Aufgabendaten oder App-Einstellungen auf diesem Gerät unter Daten und Backups löschen."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Faster sync, verified backups, Accomplishments charts, and more desktop command-line controls."
+msgstr "Schnellere Synchronisierung, geprüfte Backups, Diagramme für erledigte Aufgaben und mehr Befehlszeilenfunktionen."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Review completed work in the optional Accomplishments charts."
+msgstr "Erledigte Aufgaben in den optionalen Diagrammen anzeigen."

@@ -4941,3 +4941,23 @@ msgstr[1] ""
 
 msgid "Show more"
 msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Create, edit, and organize tasks from the desktop command line."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Deliver quiet LibreSync edits immediately and use fewer Nextcloud requests."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Erase task data or app settings on this device from Data and Backups."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Faster sync, verified backups, Accomplishments charts, and more desktop command-line controls."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Review completed work in the optional Accomplishments charts."
+msgstr ""

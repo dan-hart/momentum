@@ -116,7 +116,7 @@ pub fn migrate_folder_guarded(
     {
         return Err(SyncError::Parse("Choose a different valid destination folder".into()));
     }
-    let guard = ExchangeGuard {
+    let guard: ExchangeGuard<'_> = ExchangeGuard {
         current: &is_current,
         deadline: Instant::now() + timeout,
     };
@@ -161,7 +161,7 @@ pub fn migrate_folder_guarded(
     for (name, (body, _)) in &sources {
         guard.check()?;
         if portable::read_named(&destination, name, &guard)?.is_none() {
-            upload_named(&destination, name, body, None, &guard)?;
+            upload_named(&destination, name, body, None, None, &guard)?;
         }
         let Some((readback, _)) = portable::read_named(&destination, name, &guard)? else {
             return Err(SyncError::UploadUnverified);

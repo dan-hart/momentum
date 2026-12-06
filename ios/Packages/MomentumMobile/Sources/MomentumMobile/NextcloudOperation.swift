@@ -3,6 +3,12 @@ import Foundation
 import MomentumCore
 import MomentumKit
 
+private final class PushBridge: NextcloudPushDelegate, Sendable {
+    let handle: @MainActor @Sendable () -> Void
+    init(_ handle: @escaping @MainActor @Sendable () -> Void) { self.handle = handle }
+    func hintAvailable() { Task { @MainActor in handle() } }
+}
+
 public protocol NextcloudRunningOperation: Sendable {
     func run() async throws -> SyncReport
     @discardableResult func cancel() -> Bool
@@ -101,6 +107,9 @@ extension EngineWorker {
         NextcloudFolderCopy(engine: engine, settings: settings)
     }
     public func syncStatus() -> SyncStatus { engine.syncStatus() }
+    public func setNextcloudPushWake(_ handle: @escaping @MainActor @Sendable () -> Void) {
+        engine.setNextcloudPushDelegate(delegate: PushBridge(handle))
+    }
     public func nextcloudPushHint(settings: NextcloudSettings) -> Bool {
         // A queued actor call must not resurrect a listener after the owner cancelled it.
         guard !Task.isCancelled else { return false }

@@ -41,6 +41,7 @@ const SNAPSHOT_ID: &str = "latest";
 /// Ops older than this are tombstoned by their origin; a new device relies on the snapshot.
 pub const KEEP_DAYS: u64 = 30;
 const PAIRING_WINDOW: Duration = Duration::from_secs(300);
+const RECENT_PEER_MS: u64 = 60_000;
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -743,8 +744,8 @@ impl P2p {
         }
         (ops, snap)
     }
-    /// Discovers linked devices on the network and syncs with each (also trying the last
-    /// known address of linked devices that did not answer discovery).
+    /// Tries a recent address for a single linked peer, with discovery for a
+    /// moved peer or multiple peers. Every exchange still authenticates the peer.
     pub fn sync_all(&self) -> Result<Ticket> {
         let handler = self.handler.clone();
         let cancel = self.cancel.clone();
@@ -753,6 +754,29 @@ impl P2p {
         let journal = self.journal.clone();
         self.engine.run(move |engine| {
             cancel.check()?;
+            let linked = handler.linked();
+            let mut attempted = BTreeSet::new();
+            if let [peer] = linked.as_slice() {
+                if let Some(address) = peer.address.filter(|_| {
+                    !peer.fingerprint.is_empty()
+                        && peer
+                            .last_seen
+                            .and_then(|seen| now_ms().checked_sub(seen))
+                            .is_some_and(|age| age <= RECENT_PEER_MS)
+                }) {
+                    let request = SyncRequest::new(address, ADAPTER_ID)
+                        .with_expected_fingerprint(peer.fingerprint.clone())
+                        .with_expected_device_id(peer.device_id.clone())
+                        .with_cancel(cancel.clone());
+                    if engine.sync(&request).is_ok() {
+                        handler.touch(&peer.device_id, Some(address));
+                        settings::sync_optional(&settings, &settings_handler, &journal, peer);
+                        return cancel.check();
+                    }
+                    attempted.insert((peer.device_id.clone(), address));
+                    cancel.check()?;
+                }
+            }
             let discovered = engine
                 .discover_devices_with_timeout(Duration::from_secs(2))
                 .unwrap_or_default();
@@ -760,6 +784,10 @@ impl P2p {
             let mut done = BTreeSet::new();
             for d in discovered.iter().filter(|d| d.linked) {
                 cancel.check()?;
+                let Some(address) = d.address else { continue };
+                if done.contains(&d.identity.device_id) || !attempted.insert((d.identity.device_id.clone(), address)) {
+                    continue;
+                }
                 let known = handler
                     .linked()
                     .into_iter()
@@ -768,16 +796,19 @@ impl P2p {
                 info.fingerprint = known.as_ref().map(|k| k.fingerprint.clone());
                 let request = SyncRequest::for_device(&info, ADAPTER_ID)?.with_cancel(cancel.clone());
                 if engine.sync(&request).is_ok() {
+                    done.insert(d.identity.device_id.clone());
                     handler.touch(&d.identity.device_id, d.address);
                     if let Some(peer) = known.as_ref() {
                         settings::sync_optional(&settings, &settings_handler, &journal, peer);
                     }
                 }
-                done.insert(d.identity.device_id.clone());
             }
             for d in handler.linked().into_iter().filter(|d| !done.contains(&d.device_id)) {
                 cancel.check()?;
                 let Some(addr) = d.address else { continue };
+                if !attempted.insert((d.device_id.clone(), addr)) {
+                    continue;
+                }
                 let req = SyncRequest::new(addr, ADAPTER_ID)
                     .with_expected_fingerprint(d.fingerprint.clone())
                     .with_expected_device_id(d.device_id.clone())

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dan Hart
 //! Sync with nearby devices, hosted by the engine: starts the LibreSync node, hands every
 //! own op to it, applies what peers send, keeps the bootstrap snapshot fresh, and runs the
-//! schedule (five seconds after local changes, every five minutes, on demand). The UI only
+//! schedule (quiet local edits, batched follow-ups, periodic reconciliation, and on demand). The UI only
 //! supplies a secret store (keyring, Keychain) and a delegate that hears about changes.
 use crate::engine::Engine;
 use crate::types::*;
@@ -148,6 +148,9 @@ mod base64_impl {
 #[derive(Default)]
 struct Deadlines {
     sync: Option<Instant>,
+    task_sync: Option<Instant>,
+    last_exchange: Option<Instant>,
+    exchange_active: bool,
     snapshot: Option<Instant>,
     periodic: Option<Instant>,
     /// While the devices dialog is open: discover every four seconds.
@@ -155,6 +158,29 @@ struct Deadlines {
     discover: Option<Instant>,
     publish: bool,
     stop: bool,
+}
+
+impl Deadlines {
+    fn tasks_published(&mut self, now: Instant) {
+        self.task_sync.get_or_insert_with(|| {
+            self.last_exchange
+                .map_or(now, |start| now.max(start + Duration::from_secs(5)))
+        });
+    }
+
+    fn task_deadline(&self) -> Option<Instant> {
+        if self.exchange_active {
+            None
+        } else {
+            self.task_sync
+        }
+    }
+
+    fn start_exchange(&mut self, now: Instant) {
+        self.task_sync = None;
+        self.last_exchange = Some(now);
+        self.exchange_active = true;
+    }
 }
 
 struct Scheduler {
@@ -170,11 +196,34 @@ impl Scheduler {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn nearby_edits_use_the_first_idle_deadline_and_hold_followups_during_exchange() {
+    let start = Instant::now();
+    let mut deadlines = Deadlines::default();
+    deadlines.tasks_published(start);
+    assert_eq!(deadlines.task_deadline(), Some(start));
+
+    deadlines.start_exchange(start);
+    deadlines.tasks_published(start + Duration::from_secs(1));
+    deadlines.tasks_published(start + Duration::from_secs(4));
+    assert_eq!(deadlines.task_deadline(), None);
+
+    deadlines.exchange_active = false;
+    assert_eq!(deadlines.task_deadline(), Some(start + Duration::from_secs(5)));
+}
+
 fn hash_bytes(b: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     b.hash(&mut h);
     h.finish()
+}
+
+struct SyncCycle {
+    id: u64,
+    succeeded: bool,
+    errors: std::collections::BTreeMap<String, String>,
 }
 
 /// The running node plus its threads. Owned by the engine while nearby sync is on.
@@ -190,7 +239,7 @@ pub struct Runtime {
     stopped: Arc<AtomicBool>,
     /// Stop/restore wait for the complete store-commit/journal-acknowledgement pair.
     receive: Mutex<()>,
-    cycle: Mutex<Option<(u64, bool, Option<String>)>>,
+    cycle: Mutex<Option<SyncCycle>>,
     /// Save commands also emit TaskFinished; their completion must not enqueue another save.
     state_saves: Mutex<std::collections::BTreeSet<u64>>,
     #[cfg(test)]
@@ -264,15 +313,15 @@ impl Runtime {
         Ok(())
     }
     /// Hands every own pending op to the transport.
-    fn publish_pending(&self) -> Result<(), CoreError> {
-        let Some(engine) = self.engine() else { return Ok(()) };
+    fn publish_pending(&self) -> Result<bool, CoreError> {
+        let Some(engine) = self.engine() else { return Ok(false) };
         if let Err(error) = self.refresh_settings_channel() {
             engine.settings_failed(error.to_string());
         }
         let added = {
             let g = engine.lock();
             if self.stopped.load(Ordering::SeqCst) {
-                return Ok(());
+                return Ok(false);
             }
             self.p2p
                 .publish_batch(
@@ -284,9 +333,6 @@ impl Runtime {
                 )
                 .map_err(|e| CoreError::Nearby { message: e.to_string() })?
         };
-        if added > 0 {
-            self.schedule_sync(5);
-        }
         self.schedule_snapshot();
         // Settings callbacks run under LibreSync locks. Native delegates run here,
         // after those callbacks return, so a delegate may safely stop the provider.
@@ -297,7 +343,7 @@ impl Runtime {
         } else {
             P2pEvent::StatusChanged
         });
-        Ok(())
+        Ok(added > 0)
     }
     /// Republishes the bootstrap snapshot when the state changed.
     fn publish_snapshot(&self) {
@@ -335,10 +381,12 @@ impl Runtime {
             return Err(CoreError::NotConfigured);
         }
         let mut cycle = self.cycle.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((id, _, _)) = cycle.as_ref() {
-            return Ok(*id);
+        if let Some(cycle) = cycle.as_ref() {
+            return Ok(cycle.id);
         }
+        self.sched.update(|d| d.start_exchange(Instant::now()));
         if self.linked_count() == 0 {
+            self.sched.update(|d| d.exchange_active = false);
             let message = "No linked devices. Link a device to test the connection.".to_string();
             self.emit(P2pEvent::SyncCompleted {
                 cycle_id: None,
@@ -350,6 +398,7 @@ impl Runtime {
             });
         }
         if let Err(error) = self.publish_pending() {
+            self.sched.update(|d| d.exchange_active = false);
             self.emit(P2pEvent::SyncCompleted {
                 cycle_id: None,
                 error: Some(error.to_string()),
@@ -360,11 +409,16 @@ impl Runtime {
         match self.p2p.sync_all() {
             Ok(ticket) => {
                 let id = ticket.0;
-                *cycle = Some((id, false, None));
+                *cycle = Some(SyncCycle {
+                    id,
+                    succeeded: false,
+                    errors: Default::default(),
+                });
                 self.emit(P2pEvent::SyncStarted { cycle_id: id });
                 Ok(id)
             }
             Err(error) => {
+                self.sched.update(|d| d.exchange_active = false);
                 let message = error.to_string();
                 self.emit(P2pEvent::SyncCompleted {
                     cycle_id: None,
@@ -454,16 +508,21 @@ impl Runtime {
                 SyncResult::Success => {
                     log::debug!("p2p: synced with {}", device.identity.device_id);
                     let applied = self.apply_inbox();
-                    if let Some((_, succeeded, error)) = self.cycle.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    if let Some(cycle) = self.cycle.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                         match applied {
-                            Ok(()) => *succeeded = true,
-                            Err(e) => *error = Some(e.to_string()),
+                            Ok(()) => {
+                                cycle.succeeded = true;
+                                cycle.errors.remove(&device.identity.device_id);
+                            }
+                            Err(e) => {
+                                cycle.errors.insert(device.identity.device_id, e.to_string());
+                            }
                         }
                     }
                 }
                 SyncResult::Failed(msg) => {
-                    if let Some((_, _, error)) = self.cycle.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                        *error = Some(msg);
+                    if let Some(cycle) = self.cycle.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                        cycle.errors.insert(device.identity.device_id, msg);
                     }
                 }
             },
@@ -494,12 +553,14 @@ impl Runtime {
                 }
                 self.save_transport_state();
                 let mut cycle = self.cycle.lock().unwrap_or_else(|e| e.into_inner());
-                if cycle.as_ref().is_some_and(|c| c.0 == ticket) {
-                    let (_, succeeded, mut error) = cycle.take().unwrap();
+                if cycle.as_ref().is_some_and(|c| c.id == ticket) {
+                    let completed = cycle.take().unwrap();
+                    self.sched.update(|d| d.exchange_active = false);
+                    let mut error = completed.errors.into_values().next();
                     if let SyncResult::Failed(message) = result {
                         error = Some(message);
                     }
-                    if !succeeded && error.is_none() {
+                    if !completed.succeeded && error.is_none() {
                         error = Some(
                             if self.linked_count() == 0 {
                                 "No linked devices. Link a device to start syncing."
@@ -550,10 +611,21 @@ impl Runtime {
                     if d.stop {
                         return;
                     }
-                    if d.publish {
+                    let now = Instant::now();
+                    let task_deadline = d.task_deadline();
+                    if task_deadline.is_some_and(|t| t <= now) {
+                        d.task_sync = None;
                         d.publish = false;
                         break Box::new(|r: &Runtime| {
-                            if let Err(error) = r.publish_pending() {
+                            let _ = r.sync_now();
+                        });
+                    }
+                    if d.publish {
+                        d.publish = false;
+                        break Box::new(|r: &Runtime| match r.publish_pending() {
+                            Ok(true) => r.sched.update(|d| d.tasks_published(Instant::now())),
+                            Ok(false) => {}
+                            Err(error) => {
                                 r.emit(P2pEvent::SyncCompleted {
                                     cycle_id: None,
                                     error: Some(error.to_string()),
@@ -562,9 +634,11 @@ impl Runtime {
                             }
                         });
                     }
-                    let now = Instant::now();
                     let mut next: Option<Instant> = None;
-                    for t in [d.sync, d.snapshot, d.periodic, d.discover].into_iter().flatten() {
+                    for t in [task_deadline, d.sync, d.snapshot, d.periodic, d.discover]
+                        .into_iter()
+                        .flatten()
+                    {
                         next = Some(next.map_or(t, |n: Instant| n.min(t)));
                     }
                     if d.sync.is_some_and(|t| t <= now) {
@@ -1546,6 +1620,52 @@ mod tests {
         wait_until(|| a.p2p_devices().len() == 1 && b.p2p_devices().len() == 1);
         a.p2p_end_pairing();
     }
+
+    #[test]
+    #[ignore = "release timing from durable edit through automatic LibreSync and reader commit"]
+    fn benchmark_automatic_nearby_edit() {
+        use std::time::{Duration, Instant};
+
+        let (reader, reader_dir) = running();
+        let (writer, _writer_dir) = running();
+        pair(&reader, &writer);
+        // Keep the reader's listener running while preventing any pull from
+        // hiding the time taken by the writer's automatic exchange.
+        reader.runtime().unwrap().sched.update(|d| d.stop = true);
+        let runtime = writer.runtime().unwrap();
+        let previous = writer.sync_status().last_nearby_ms;
+        writer.p2p_sync_now().unwrap();
+        wait_until_timeout(Duration::from_secs(15), || {
+            writer.sync_status().last_nearby_ms > previous && runtime.cycle.lock().unwrap().is_none()
+        });
+        let mut samples = Vec::new();
+        for n in 0..5 {
+            runtime.sched.update(|d| {
+                d.sync = None;
+                d.snapshot = None;
+                d.periodic = None;
+            });
+            // Model distinct, quiet edits. The live core schedules the exchange
+            // itself, with no manual sync or modeled delay inside the timer.
+            std::thread::sleep(Duration::from_millis(5_100));
+            let title = format!("Automatic nearby fixture {n}");
+            let start = Instant::now();
+            assert!(writer.add_task(title.clone(), crate::View::Today).changed);
+            wait_until_timeout(Duration::from_secs(20), || {
+                reader.all_tasks().iter().any(|task| task.title == title)
+            });
+            samples.push(start.elapsed().as_micros());
+            let reopened =
+                super::Engine::open_checked(reader_dir.path().join("store").to_string_lossy().into_owned()).unwrap();
+            assert!(reopened.all_tasks().iter().any(|task| task.title == title));
+            wait_until_timeout(Duration::from_secs(15), || runtime.cycle.lock().unwrap().is_none());
+        }
+        samples.sort_unstable();
+        eprintln!("Automatic nearby edit: median_us={} samples_us={samples:?}", samples[2]);
+        writer.p2p_stop();
+        reader.p2p_stop();
+    }
+
     fn portable(e: &super::Engine) -> serde_json::Value {
         serde_json::from_str::<serde_json::Value>(&e.portable_settings_json().unwrap()).unwrap()["values"].clone()
     }

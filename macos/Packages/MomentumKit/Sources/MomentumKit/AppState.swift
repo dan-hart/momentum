@@ -122,6 +122,7 @@ public final class AppState {
     private var syncDebounce: Task<Void, Never>?
     private var nextcloudTask: Task<Void, Never>?
     private var nextcloudCancellation: SyncCancellation?
+    private var syncWaitingForExchange = false
     private var syncHintPending = false
     private var tickTimer: Timer?
     private var periodicSync: Timer?
@@ -242,22 +243,11 @@ public final class AppState {
         tickTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
+        engine.setNextcloudPushDelegate(delegate: PushBridge(state: self))
         periodicSync = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                guard self.automaticSyncAllowed, let settings = self.prefs.nextcloud(keychain: self.keychain) else {
-                    self.engine.stopNextcloudPush()
-                    return
-                }
-                let hinted: Bool
-                if self.mainWindowVisible { hinted = self.engine.nextcloudPushHint(settings: settings) }
-                else { self.engine.stopNextcloudPush(); hinted = false }
-                if hinted {
-                    // Retain hints received during exchange as a bounded follow-up.
-                    self.syncHintPending = true
-                    self.scheduleSync()
-                }
-                guard !self.isSyncing else { return }
+                guard self.pollNextcloudPush(), !self.isSyncing else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 let idleMs = UInt64(max(0, now - self.syncActivityAt) * 1_000)
                 guard (now - self.automaticSyncAttemptAt) * 1_000 >= Double(syncPollDelayMs(idleMs: idleMs)) else { return }
@@ -338,6 +328,7 @@ public final class AppState {
         periodicSync?.invalidate()
         engine.stopNextcloudPush()
         syncDebounce?.cancel(); syncDebounce = nil
+        syncWaitingForExchange = false
         fileWatcher = nil
         if let o = defaultsObserver { NotificationCenter.default.removeObserver(o) }
         defaultsObserver = nil
@@ -364,6 +355,7 @@ public final class AppState {
             selectedSyncMethod = p.syncMethod
             engine.stopNextcloudPush()
             syncDebounce?.cancel(); syncDebounce = nil
+            syncWaitingForExchange = false
             nearbySyncing = false
             syncError = nil
             syncFailureKind = nil
@@ -613,6 +605,7 @@ public final class AppState {
             isSyncing = false
             applyP2pSetting()
             refresh()
+            resumeSyncAfterExchange()
         }
         do {
             let report = try await withTaskCancellationHandler {
@@ -1012,19 +1005,56 @@ public final class AppState {
 
     // MARK: Sync
 
+    @discardableResult
+    func pollNextcloudPush() -> Bool {
+        guard automaticSyncAllowed, let settings = prefs.nextcloud(keychain: keychain) else {
+            engine.stopNextcloudPush()
+            return false
+        }
+        if !mainWindowVisible {
+            engine.stopNextcloudPush()
+        } else if engine.nextcloudPushHint(settings: settings) {
+            syncHintPending = true
+            scheduleSync()
+        }
+        return true
+    }
+
     /// Keep the first edit deadline so sustained editing cannot postpone an upload.
     private func scheduleSync() {
         syncActivityAt = ProcessInfo.processInfo.systemUptime
-        guard !isDemo, prefs.autoSync, prefs.syncConfigured, syncDebounce == nil else { return }
+        scheduleSyncAfter(syncEditWindowRemaining)
+    }
+
+    private var syncEditWindowRemaining: UInt64 {
+        let elapsedMs = UInt64(max(0, ProcessInfo.processInfo.systemUptime - automaticSyncAttemptAt) * 1_000)
+        return syncFirstEditDelayMs(sinceExchangeMs: elapsedMs)
+    }
+
+    private func resumeSyncAfterExchange() {
+        guard syncWaitingForExchange else { return }
+        syncWaitingForExchange = false
+        scheduleSyncAfter(syncEditWindowRemaining)
+    }
+
+    private func scheduleSyncAfter(_ interval: UInt64) {
+        guard !isDemo, prefs.autoSync, prefs.syncConfigured,
+              syncDebounce == nil, !syncWaitingForExchange else { return }
         syncDebounce = Task { [weak self] in
-            let delay = Duration.milliseconds(Int64(syncEditDelayMs()))
-            do { try await Task.sleep(for: delay) } catch { return }
-            guard let self else { return }
-            while self.isSyncing {
-                do { try await Task.sleep(for: delay) } catch { return }
-            }
+            do { try await Task.sleep(for: .milliseconds(Int64(interval))) } catch { return }
+            guard !Task.isCancelled, let self else { return }
             self.syncDebounce = nil
-            guard !Task.isCancelled, self.automaticSyncAllowed, self.syncHintPending || self.engine.pendingCount() > 0 else { return }
+            guard self.automaticSyncAllowed else { return }
+            if self.isSyncing {
+                self.syncWaitingForExchange = true
+                return
+            }
+            guard self.syncHintPending || self.engine.pendingCount() > 0 else { return }
+            let remaining = self.syncEditWindowRemaining
+            if remaining > 0 {
+                self.scheduleSyncAfter(remaining)
+                return
+            }
             self.syncHintPending = false
             self.sync()
         }
@@ -1042,7 +1072,6 @@ public final class AppState {
 
     public func sync() {
         guard !isResettingLocalData else { return }
-        automaticSyncAttemptAt = ProcessInfo.processInfo.systemUptime
         guard !isDemo else {
             toast(String(localized: "Sync is unavailable in preview mode. Open Momentum normally to sync your tasks.", bundle: .module))
             return
@@ -1099,6 +1128,7 @@ public final class AppState {
     @discardableResult
     func runNextcloud(cancellation: SyncCancellation? = nil,
                       _ work: @escaping @Sendable (Engine) throws -> SyncReport) -> Task<Void, Never> {
+        automaticSyncAttemptAt = ProcessInfo.processInfo.systemUptime
         isSyncing = true
         nextcloudCancellation = cancellation
         // Keep progress tied to this exchange, even when polls finish in quick succession.
@@ -1144,6 +1174,7 @@ public final class AppState {
                 }
             }
             self.applyP2pSetting()
+            self.resumeSyncAfterExchange()
         }
         nextcloudTask = task
         return task

@@ -1,5 +1,53 @@
 # Momentum feature ledger
 
+F-025/F-026/F-075 (2026-12-06, B-201/B-202) reuse the first changed Nextcloud
+response and try the authenticated address of a recently seen single LibreSync
+peer before discovery. The shared changes are Implemented for Linux, macOS,
+iOS and Android. See the [four-platform measurements](SYNC-PERFORMANCE.md#2026-12-06-before-and-after-on-four-platforms)
+for workload scope and the remaining performance target.
+
+F-075 also overlaps verified immutable batch reads when an optimized Nextcloud
+device catches up (B-203). Replay follows manifest order and large batches
+retain their single-read path. See the [cold catch-up benchmark](SYNC-PERFORMANCE.md#optimized-nextcloud-cold-catch-up).
+
+F-025/F-075 validate the remote ETag before decrypting the persisted legacy
+baseline after restart (B-204). The authenticated unchanged path still checks
+the encryption password. See the [restart benchmark](SYNC-PERFORMANCE.md#encrypted-legacy-sync-after-restart).
+
+F-025/F-075 publish pending edits against the exact in-memory legacy baseline's
+strong ETag (B-205). The shared path verifies the upload and refetches on
+conflict on all four platforms. See the
+[warm writer benchmark](SYNC-PERFORMANCE.md#warm-legacy-nextcloud-writes).
+
+F-025/F-075 give the first Nextcloud edit after a quiet exchange interval a
+25 ms window (B-206). Recent exchanges and queued follow-ups keep the 750 ms
+window. See [isolated edit timing](SYNC-PERFORMANCE.md#isolated-nextcloud-edit-timing).
+
+F-002/F-075 group staged store writes under the existing full directory flushes
+on macOS and iOS (B-207). The journal and recovery checkpoints retain their
+existing order. See [phase timing](SYNC-PERFORMANCE.md#isolated-edit-phase-timing).
+
+F-025/F-075 let an authenticated Nextcloud push hint wake the active native
+coordinator on all four platforms (B-208). The periodic reconciliation
+path remains. See [push wake timing](SYNC-PERFORMANCE.md#authenticated-nextcloud-push-wake).
+
+F-025/F-075 start an isolated Nextcloud exchange immediately and treat the
+legacy restart cache as best-effort (B-209). Recent exchanges and queued
+follow-ups retain the existing burst window. See
+[immediate idle timing](SYNC-PERFORMANCE.md#immediate-idle-nextcloud-exchanges).
+
+F-026 gives quiet LibreSync task edits an immediate automatic deadline
+and batches follow-ups in the shared scheduler (B-210). See
+[automatic edit timing](SYNC-PERFORMANCE.md#automatic-libresync-edit-timing).
+
+F-025/F-075 wait for Nextcloud file hints with bounded blocking reads
+on all four platforms (B-211). See the
+[settled connection benchmark](SYNC-PERFORMANCE.md#nextcloud-push-with-bounded-blocking-reads).
+
+F-025/F-075 apply the 750 ms coalescing window between automatic exchange
+starts, including when a follow-up waits for an active exchange (B-212).
+See [queued edit timing](SYNC-PERFORMANCE.md#nextcloud-edits-queued-during-an-exchange).
+
 For F-003/F-075 (2026-11-09, B-187), background refreshes keep equivalent task
 content mounted on Linux and avoid animating an identical presentation on iOS.
 Android reserves the list spinner for explicit pulls. macOS keeps sync controls

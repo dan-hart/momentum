@@ -102,6 +102,14 @@ public final class P2pBridge: P2pDelegate, @unchecked Sendable {
     }
 }
 
+final class PushBridge: NextcloudPushDelegate, @unchecked Sendable {
+    private weak var state: AppState?
+    init(state: AppState) { self.state = state }
+    func hintAvailable() {
+        Task { @MainActor [weak self] in self?.state?.pollNextcloudPush() }
+    }
+}
+
 public final class CliBridge: CliDelegate, @unchecked Sendable {
     private weak var state: AppState?
     public init(state: AppState) { self.state = state }

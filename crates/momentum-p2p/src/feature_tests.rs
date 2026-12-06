@@ -423,3 +423,78 @@ fn shutdown_cancels_a_stalled_sync_all_socket() {
         "stopped only after the I/O timeout: {elapsed:?}"
     );
 }
+
+#[test]
+#[ignore = "release timing for a paired LibreSync exchange"]
+fn benchmark_linked_peer_exchange() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = |name: &str| {
+        P2p::start(
+            dir.path().join(name),
+            &momentum_model::new_id(),
+            name,
+            Box::new(FileKeyStore::new(dir.path().join(format!("{name}-keys"))).unwrap()),
+            0,
+        )
+        .unwrap()
+    };
+    let receiver = node("benchmark-receiver");
+    let sender = node("benchmark-sender");
+    let address = ([127, 0, 0, 1], receiver.listen_addr().port()).into();
+    let code = receiver.begin_pairing();
+    let journal = receiver.journal.clone();
+    let journal_path = receiver.journal_path.clone();
+    // Use the paired loopback address consistently across hosts and simulators.
+    // The reference still runs its normal discovery window before trying that address.
+    receiver._advertiser.shutdown().unwrap();
+    sender.link(address, &code).unwrap();
+    let events = sender.events();
+    let wait_for = |matches: &dyn Fn(&Event) -> bool| {
+        let start = Instant::now();
+        loop {
+            let remaining = Duration::from_secs(15).saturating_sub(start.elapsed());
+            let event = events.recv_timeout(remaining).expect("waiting for benchmark exchange");
+            if matches(&event) {
+                return event;
+            }
+        }
+    };
+    let result = wait_for(&|e| matches!(e, Event::LinkFinished { .. }));
+    let Event::LinkFinished {
+        device: Some(device), ..
+    } = result
+    else {
+        panic!("pairing failed: {result:?}");
+    };
+    sender.link_finished(Some(&device));
+
+    let mut samples = Vec::new();
+    for sample in 0..6 {
+        let (op, action) = op(&sender.identity().device_id, &format!("Fixture edit {sample}"));
+        assert!(sender.publish(&op, &action));
+        let start = Instant::now();
+        let ticket = sender.sync_all().unwrap();
+        let result = wait_for(&|e| matches!(e, Event::TaskFinished { ticket: id, .. } if *id == ticket.0));
+        assert!(matches!(
+            result,
+            Event::TaskFinished {
+                result: SyncResult::Success,
+                ..
+            }
+        ));
+        let elapsed = start.elapsed();
+        let mut journal = journal.lock().unwrap();
+        let (ops, snapshot) = journal.inbox();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].id, op.id);
+        journal.acknowledge(&journal_path, &ops, snapshot.as_ref()).unwrap();
+        if sample > 0 {
+            samples.push(elapsed.as_micros());
+        }
+    }
+    samples.sort_unstable();
+    eprintln!(
+        "LibreSync linked-peer publication: median_us={} samples_us={samples:?}",
+        samples[samples.len() / 2]
+    );
+}

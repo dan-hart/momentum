@@ -4,6 +4,185 @@
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-213 — Nextcloud can reuse an ETag after a same-second overwrite
+
+- **Severity and platforms.** High for legacy Nextcloud sync on Linux,
+  macOS, iOS and Android when the server reuses validators. A peer can
+  miss a changed file on a conditional read. A writer can overwrite
+  newer bytes using the reused validator.
+- **Reproduction.** On an isolated Nextcloud 32.0.15 server, overwrite
+  a WebDAV file twice in the same second. An unconditional GET returned
+  the new bytes. The server returned the same ETag even when the length
+  changed, and a GET with the previous ETag returned HTTP 304. In the
+  rapid Momentum benchmark, a verified PUT was followed by such a 304
+  and the reader missed the new task. The collection was deleted.
+  A separate WebDAV probe accepted a stale conditional PUT with HTTP 204
+  and stored that payload. A different validator returned HTTP 412.
+- **Server behavior.** The 32.0.15 storage scanner can retain the cached
+  ETag when its storage modification time is unchanged.
+  [Nextcloud 32.0.15 scanner](https://github.com/nextcloud/server/blob/v32.0.15/lib/private/Files/Cache/Scanner.php#L181-L198).
+- **Mitigation.** Consecutive Momentum legacy task revisions send alternating
+  modification seconds near the edit time. The client keeps pending edits
+  if a server returns the same validator after upload. Nine rapid edits
+  converged on the isolated Nextcloud 32.0.15 server using the 0.5.0
+  release candidate. The raw WebDAV probe rejected a stale conditional
+  write after the validator rotated. Mixed-client and other server versions
+  still need verification.
+
+## B-212 — Nextcloud follow-ups restart the edit window
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS and Android.
+  An edit queued during an exchange could wait for a new 750 ms window,
+  even when the first exchange already occupied the entire window.
+- **Fix.** Count elapsed time toward the 750 ms interval between
+  automatic exchange starts. Resume pending work when the active
+  exchange completes and the interval has elapsed.
+- **Evidence.** The shared policy checks the elapsed boundaries. The
+  iOS state tests cover both short and long exchanges. See
+  [queued edit timing](SYNC-PERFORMANCE.md#nextcloud-edits-queued-during-an-exchange).
+
+## B-211 — Nextcloud push waits for the socket polling interval
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS and Android.
+  When the authenticated WebSocket had no data, the worker slept for
+  50 ms before checking again. A notification arriving during that
+  interval waited even when the native app was ready to sync.
+- **Fix.** Wait for data with a blocking read bounded by the activity
+  lease check interval. Explicit invalidation shuts down the socket.
+  Connection and authentication deadlines still apply.
+- **Evidence.** The TLS fixture delivers a hint after idle timeouts and
+  checks that the worker exits on cancellation. See
+  [settled connection timings](SYNC-PERFORMANCE.md#nextcloud-push-with-bounded-blocking-reads).
+
+## B-210 — Quiet LibreSync edits wait for a second scheduling window
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS and Android.
+  A newly published local task operation waits five seconds before the
+  core starts an automatic exchange. iOS also sets a native edit timer.
+- **Fix.** Use the first eligible core deadline for quiet local edits.
+  Hold edits published during an active exchange for a follow-up and
+  preserve the five-second start-to-start spacing for bursts. iOS
+  delegates routine edits to the core scheduler.
+- **Evidence.** See
+  [automatic LibreSync edit timing](SYNC-PERFORMANCE.md#automatic-libresync-edit-timing).
+
+## B-209 — Isolated sync waits for a timer and an optional cache flush
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS and Android. An
+  idle Nextcloud exchange adds 25 ms of scheduling delay. Legacy sync also
+  forces its optional restart cache to disk, which is especially noticeable
+  on Apple storage.
+- **Fix.** Admit an isolated automatic exchange as soon as the native
+  executor is ready. Retain the existing 750 ms window after recent
+  exchanges and for in-flight follow-ups. Keep atomic cache replacement and
+  validate it against the committed store on restart. A missing, damaged or
+  stale cache falls back to the server. Task durability still belongs to the
+  existing store transaction.
+- **Evidence.** See [immediate idle exchange timing](SYNC-PERFORMANCE.md#immediate-idle-nextcloud-exchanges).
+
+## B-208 — Nextcloud push hints wait for the next foreground tick
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS and Android. An
+  authenticated file hint waits for the one-second native listener tick
+  before the coordinator can react. Several clients then wait for the full
+  edit-coalescing interval even when idle.
+- **Fix.** Wake the native coordinator when the worker first latches an
+  authenticated file hint. Keep the timer, native admission checks, bounded
+  follow-ups and authoritative WebDAV reads. Limit duplicate wakeups within
+  a burst.
+- **Evidence.** The TLS fixture exercises immediate wakeup, authentication,
+  and coalescing. See the
+  [push wake benchmark](SYNC-PERFORMANCE.md#authenticated-nextcloud-push-wake).
+
+## B-207 — Apple storage flushes dominate the warm Nextcloud edit path
+
+- **Severity and platforms.** Medium on macOS and iOS. Timed local edits and
+  both sync commits repeatedly flush the drive cache for members of the same
+  store transaction. Linux and Android use ordinary file sync at those points.
+- **Fix.** On Apple, sync each staged member to the drive and use the existing
+  full directory flushes to persist each transaction phase. Keep the journal
+  publication, live replacement, and retirement boundaries. The
+  [Apple fcntl manual](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fcntl.2.html)
+  describes the drive-wide flush.
+- **Evidence.** The store suite exercises interruption at each commit boundary.
+  See [phase and grouped-flush measurements](SYNC-PERFORMANCE.md#isolated-edit-phase-timing).
+
+## B-206 — An isolated Nextcloud edit waits for the full burst window
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS and Android. The
+  first edit after a quiet period pays the same 750 ms wait as a follow-up
+  during sustained editing.
+- **Fix.** Use a 25 ms window when the last Nextcloud exchange started at
+  least 750 ms ago. Edits close to an exchange and queued follow-ups retain
+  the 750 ms window. Retain the first scheduled wake and the native
+  foreground, power, and provider admission rules.
+- **Evidence.** The shared cadence tests cover the time boundary. iOS uses a
+  controlled clock to exercise the isolated edit and a retained follow-up.
+  See [isolated Nextcloud edit timing](SYNC-PERFORMANCE.md#isolated-nextcloud-edit-timing).
+
+## B-205 — Warm Nextcloud writes wait for an extra GET
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS, and Android.
+  A writer with pending edits and an exact, authenticated in-memory legacy
+  baseline waits for a conditional GET before sending an already conditional PUT.
+- **Fix.** Use the baseline's strong ETag on the PUT and verify the stored size
+  and ETag as before. If the server rejects the baseline, read the current file
+  and rebase before retrying. Keep the original local snapshot available if the
+  remote file was removed.
+- **Evidence.** Transport tests cover warm publication without a GET, conflict
+  retry, same-version remote replacement, remote deletion, and the first sync
+  after a restart. See the
+  [warm writer benchmark](SYNC-PERFORMANCE.md#warm-legacy-nextcloud-writes).
+
+## B-204 — Legacy Nextcloud decrypts a superseded snapshot after restart
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS, and Android. On the
+  first legacy exchange after restart, the client decrypts its saved baseline
+  before it knows whether the server still has that version.
+- **Fix.** Validate the sidecar's nonsecret metadata and body digest, then issue
+  the authenticated conditional GET. A changed response proceeds directly to the
+  current snapshot. An unchanged response still requires full decryption and
+  revision validation before the saved image can be reused.
+- **Evidence.** The encrypted restart regression reproduced two decryptions and
+  now sees one. The wrong-key, corrupt sidecar, and pending-edit tests exercise
+  the fallback and unchanged paths. See [the restart benchmark](SYNC-PERFORMANCE.md#encrypted-legacy-sync-after-restart).
+
+## B-203 — Optimized Nextcloud fetches catch-up batches serially
+
+- **Severity and platforms.** Medium on Linux, macOS, iOS, and Android. An
+  optimized collection with outstanding operation batches pays a full
+  request latency for each batch even though the objects are immutable.
+- **Fix.** Overlap up to eight batch GETs under the existing exchange
+  deadline. Check each object's hash, unseal it, and replay its operations
+  in manifest order. A 1 MiB prefetch limit bounds the bodies held by the
+  concurrent reads. An oversized batch uses the existing single-read limit.
+- **Evidence.** The overlap test fails on the serial implementation and
+  passes with the bounded reader. A regression checks that a following edit
+  applies after an oversized batch. See the [cold catch-up benchmark](SYNC-PERFORMANCE.md#optimized-nextcloud-cold-catch-up).
+
+## B-202 — A known LibreSync peer waits for the discovery window
+
+- **Severity and platforms.** Medium. Repeated paired sync waits for the two-second
+  browse window on Linux, macOS, iOS and Android even when the recent address works.
+- **Fix.** When exactly one linked peer has a recently seen address, try that
+  address with its pinned identity and certificate. On failure, discover peers
+  and try alternate addresses. A successful retry clears the failure for that peer.
+- **Evidence.** Before/after real paired exchanges and durable receiver checks
+  ran on four platform runtimes. See [the measurements](SYNC-PERFORMANCE.md#2026-12-06-before-and-after-on-four-platforms)
+  for remaining performance and native acceptance boundaries.
+
+## B-201 — Nextcloud downloads a changed legacy file twice in one poll
+
+- **Severity and platforms.** Medium. A warm idle poll for a legacy connection
+  sees a new ETag and opens a second GET on Linux, macOS, iOS and Android.
+- **Fix.** Reuse the conditional response during reconciliation after the source
+  generation and cancellation checks. A same-version replacement commits the
+  correct tasks. A malformed response exits without re-downloading it or changing
+  the last successful sync timestamp.
+- **Evidence.** The one-GET regression failed on the reference, passed on the
+  candidate, and the timed fixture used half the requests on all four runtimes.
+  See [the measurements](SYNC-PERFORMANCE.md#2026-12-06-before-and-after-on-four-platforms).
+
 ## B-200 — Desktop CLI socket can start with a stale store
 
 - Severity medium. If `mo` finished writing after the desktop engine loaded

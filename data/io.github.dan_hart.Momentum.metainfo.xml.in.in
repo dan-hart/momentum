@@ -41,15 +41,19 @@
   <url type="translate">https://github.com/dan-hart/momentum/tree/main/po</url>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.5.0" date="2026-11-24">
+    <release version="0.5.0" date="2026-12-06">
       <description>
-        <p>Verified backups, clearer task and sync feedback, and easier search and capture.</p>
+        <p>Faster sync, verified backups, Accomplishments charts, and more desktop command-line controls.</p>
         <ul>
           <li>Reopen and verify saved backups, and keep a recovery copy when replacing tasks.</li>
           <li>Show where a task matched a search, with an excerpt from the matching field.</li>
           <li>Add reproducible startup measurements and forced-relaunch persistence checks.</li>
           <li>Show Nextcloud changes waiting to sync and keep task save failures in the editor with a retry action.</li>
           <li>Prepare capture input earlier and move focus to a nearby task after completing, moving, or deleting a row.</li>
+          <li>Review completed work in the optional Accomplishments charts.</li>
+          <li>Erase task data or app settings on this device from Data and Backups.</li>
+          <li>Create, edit, and organize tasks from the desktop command line.</li>
+          <li>Deliver quiet LibreSync edits immediately and use fewer Nextcloud requests.</li>
         </ul>
       </description>
     </release>

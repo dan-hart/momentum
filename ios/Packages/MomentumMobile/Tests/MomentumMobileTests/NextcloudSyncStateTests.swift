@@ -237,6 +237,26 @@ import Testing
         #expect(!fixture.state.isSyncing)
     }
 
+    @Test func nativePushWakeChecksTheHintBeforeThePollingTimer() async {
+        let fixture = SyncFixture(automatic: true)
+        defer { fixture.clean() }
+        let probe = PushProbe()
+        fixture.state.connect(makeOperation: { [factory = fixture.factory] _ in await factory.make() },
+                              pushHint: { _ in await probe.hint() }, status: {
+            SyncStatus(syncing: false, pendingOps: 0, lastNextcloudMs: 0, lastNearbyMs: 0, nearbyRunning: false, linkedDevices: 0)
+        })
+        await fixture.ready()
+        await fixture.pushClock.waitForCount(1)
+        fixture.state.pushHintAvailable()
+        await fixture.operation.waitUntilRunning()
+        #expect(await fixture.factory.count == 1)
+        fixture.operation.finish(.success(SyncReport(downloaded: true, uploaded: false, opsUploaded: 0)))
+        await fixture.state.drain()
+        fixture.state.setForeground(false)
+        fixture.state.pushHintAvailable()
+        #expect(await probe.hints == 1)
+    }
+
     @Test func unavailablePushKeepsFallbackPollingAndDoesNotInventASyncFailure() async {
         let fixture = SyncFixture(automatic: true)
         defer { fixture.clean() }
@@ -275,7 +295,7 @@ import Testing
         #expect(await fixture.clock.lastDelay == .seconds(150))
         fixture.state.localChanges()
         await fixture.clock.waitForCount(4)
-        #expect(await fixture.clock.lastDelay == .milliseconds(750))
+        #expect(await fixture.clock.lastDelay == .zero)
         await fixture.clock.advanceLatest()
         await fixture.operation.waitForRunCount(3)
         fixture.operation.finish(.success(SyncReport(downloaded: false, uploaded: true, opsUploaded: 1)))
@@ -317,14 +337,33 @@ import Testing
         await fixture.clock.advanceLatest()
         await fixture.operation.waitUntilRunning()
         fixture.state.localChanges()
+        fixture.uptime = 2
         fixture.operation.finish(.success(SyncReport(downloaded: false, uploaded: true, opsUploaded: 1)))
         await fixture.state.drain()
         await fixture.clock.waitForCount(3)
-        #expect(await fixture.clock.lastDelay == .milliseconds(750))
+        #expect(await fixture.clock.lastDelay == .zero)
+        fixture.state.localChanges()
+        await Task.yield()
+        #expect(await fixture.clock.delays.count == 3, "an edit after a long exchange retains its follow-up deadline")
         fixture.state.setForeground(false)
         await fixture.clock.advanceLatest()
         await fixture.state.drain()
         #expect(await fixture.factory.count == 1)
+    }
+
+    @Test func aShortExchangeLeavesOnlyTheUnusedPartOfTheEditWindow() async {
+        let fixture = SyncFixture(automatic: true)
+        defer { fixture.clean() }
+        await fixture.ready()
+        await fixture.clock.waitForCount(1)
+        await fixture.clock.advanceLatest()
+        await fixture.operation.waitUntilRunning()
+        fixture.state.localChanges()
+        fixture.uptime = 0.5
+        fixture.operation.finish(.success(SyncReport(downloaded: false, uploaded: true, opsUploaded: 1)))
+        await fixture.state.drain()
+        await fixture.clock.waitForCount(2)
+        #expect(await fixture.clock.lastDelay == .milliseconds(250))
     }
 
     @Test func lowPowerModePausesAndThenResumesAutomaticSync() async {
@@ -737,7 +776,7 @@ import Testing
         #expect(fixture.state.provider == .nextcloud)
     }
 
-    @Test func nearbyEditsCoalesceIntoOneDiscretionaryExchange() async {
+    @Test func nearbyEditsUseTheCoreSchedulerAndExplicitSyncWakesIt() async {
         let fixture = SyncFixture()
         defer { fixture.clean() }
         let runtime = SyncNearbyProbe()
@@ -748,11 +787,12 @@ import Testing
         await fixture.state.select(.libresync)
 
         fixture.state.localChanges()
-        await fixture.clock.waitForCount(1)
         fixture.state.localChanges()
-        await fixture.clock.waitForCount(2)
-        #expect(await fixture.clock.lastDelay == .seconds(10))
+        #expect(await fixture.clock.delays.isEmpty)
 
+        fixture.state.localChanges(immediate: true)
+        await fixture.clock.waitForCount(1)
+        #expect(await fixture.clock.lastDelay == .zero)
         await fixture.clock.advanceLatest()
         await runtime.waitForSyncCount(1)
         #expect(await runtime.syncs == 1)

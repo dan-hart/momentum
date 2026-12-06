@@ -68,6 +68,7 @@ targets:
         CFBundleDisplayName: Momentum
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         CFBundleURLTypes:
           - CFBundleURLName: com.codedbydan.Momentum.tasks

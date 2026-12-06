@@ -6,14 +6,19 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
+
+type PutNotification = (Sender<()>, Option<Receiver<()>>);
 
 pub struct MockDav {
     pub url: String,
     files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     pub puts: Arc<AtomicUsize>,
     pub gets: Arc<AtomicUsize>,
+    pub get_delay_ms: Arc<AtomicU64>,
+    pub max_delayed_gets: Arc<AtomicUsize>,
     pub propfinds: Arc<AtomicUsize>,
     pub reject_authentication: Arc<AtomicBool>,
     pub fail_next_put: Arc<AtomicBool>,
@@ -36,6 +41,7 @@ pub struct MockDav {
     pub omit_verified_etag: Arc<AtomicBool>,
     pub different_verified_etag: Arc<AtomicBool>,
     pub encode_inventory_paths: Arc<AtomicBool>,
+    put_notification: Arc<Mutex<Option<PutNotification>>>,
 }
 
 fn etag(body: &[u8]) -> String {
@@ -55,6 +61,11 @@ impl MockDav {
         let files: Arc<Mutex<HashMap<String, Vec<u8>>>> = Default::default();
         let puts = Arc::new(AtomicUsize::new(0));
         let gets = Arc::new(AtomicUsize::new(0));
+        let get_delay_ms = Arc::new(AtomicU64::new(0));
+        let lag = get_delay_ms.clone();
+        let max_delayed_gets = Arc::new(AtomicUsize::new(0));
+        let peak = max_delayed_gets.clone();
+        let active = Arc::new(AtomicUsize::new(0));
         let propfinds = Arc::new(AtomicUsize::new(0));
         let reject_authentication = Arc::new(AtomicBool::new(false));
         let fail_next_put = Arc::new(AtomicBool::new(false));
@@ -77,6 +88,8 @@ impl MockDav {
         let different_verified = different_verified_etag.clone();
         let encode_inventory_paths = Arc::new(AtomicBool::new(false));
         let encoded = encode_inventory_paths.clone();
+        let put_notification: Arc<Mutex<Option<PutNotification>>> = Default::default();
+        let notify = put_notification.clone();
         let (omit_put, omit_verified) = (omit_put_etag.clone(), omit_verified_etag.clone());
         let (nm, bytes, fg, fp, hide, omit) = (
             not_modified.clone(),
@@ -284,6 +297,15 @@ impl MockDav {
                         }
                     }
                 };
+                if method == "PUT" && matches!(status, 201 | 204) {
+                    let notification = notify.lock().unwrap().take();
+                    if let Some((send, resume)) = notification {
+                        let _ = send.send(());
+                        if let Some(resume) = resume {
+                            let _ = resume.recv_timeout(std::time::Duration::from_secs(5));
+                        }
+                    }
+                }
                 let reason = match status {
                     200 => "OK",
                     201 => "Created",
@@ -310,9 +332,24 @@ impl MockDav {
                     declared.unwrap_or_else(|| payload.len().to_string())
                 ));
                 resp.push_str("\r\n");
-                let _ = stream.write_all(resp.as_bytes());
-                let _ = stream.write_all(&payload);
-                let _ = stream.flush();
+                let mut respond = move || {
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.write_all(&payload);
+                    let _ = stream.flush();
+                };
+                let delay = if method == "GET" { lag.load(Ordering::SeqCst) } else { 0 };
+                if delay == 0 {
+                    respond();
+                } else {
+                    let concurrent = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(concurrent, Ordering::SeqCst);
+                    let active = active.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(delay));
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        respond();
+                    });
+                }
             }
         });
         Self {
@@ -320,6 +357,8 @@ impl MockDav {
             files,
             puts,
             gets,
+            get_delay_ms,
+            max_delayed_gets,
             propfinds,
             reject_authentication,
             fail_next_put,
@@ -339,8 +378,21 @@ impl MockDav {
             omit_verified_etag,
             different_verified_etag,
             encode_inventory_paths,
+            put_notification,
         }
     }
+    pub fn notify_after_put(&self, notification: Sender<()>) {
+        *self.put_notification.lock().unwrap() = Some((notification, None));
+    }
+
+    #[allow(dead_code)] // Called by the copies of this fixture in Momentum Core.
+    pub fn pause_next_put(&self) -> (Receiver<()>, Sender<()>) {
+        let (notify, received) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        *self.put_notification.lock().unwrap() = Some((notify, Some(released)));
+        (received, release)
+    }
+
     pub fn file_count(&self) -> usize {
         self.files.lock().unwrap().len()
     }

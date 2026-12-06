@@ -176,7 +176,7 @@ fn unchanged_poll_and_pending_edits_use_validation_but_changed_credentials_use_t
             .uploaded
     );
     assert_eq!(dav.downloaded_bytes.load(Ordering::SeqCst), 0);
-    assert_eq!(dav.not_modified.load(Ordering::SeqCst), 2);
+    assert_eq!(dav.not_modified.load(Ordering::SeqCst), 1);
     let wrong_key = NextcloudCfg {
         encrypt_key: Some("wrong".into()),
         ..c.clone()
@@ -260,7 +260,7 @@ fn benchmark_transient_recovery() {
     for i in 0..20 {
         let fault = usize::from(i % 2 == 1);
         dav.fail_gets.store(fault, Ordering::SeqCst);
-        let guard = ExchangeGuard {
+        let guard: ExchangeGuard<'_> = ExchangeGuard {
             current: &|| true,
             deadline: Instant::now() + DEFAULT_EXCHANGE_TIMEOUT,
         };

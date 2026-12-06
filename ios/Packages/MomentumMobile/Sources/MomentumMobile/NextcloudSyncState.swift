@@ -76,6 +76,7 @@ import Observation
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: @MainActor @Sendable () -> TimeInterval
     @ObservationIgnored private var lastActivity: TimeInterval
+    @ObservationIgnored private var lastExchangeStart: TimeInterval
     @ObservationIgnored private var editScheduled = false
     @ObservationIgnored private let pushSleep: @Sendable () async throws -> Void
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
@@ -90,6 +91,7 @@ import Observation
     @ObservationIgnored private var editsDuringSync = false
     @ObservationIgnored private var foregroundRetry = false
     @ObservationIgnored private var pushTask: Task<Void, Never>?
+    @ObservationIgnored private var pushWakeTask: Task<Void, Never>?
     @ObservationIgnored private var pushHint: (@Sendable (NextcloudSettings) async -> Bool)?
     @ObservationIgnored private var stopPush: (@Sendable () async -> Void)?
     @ObservationIgnored private var optimizedRequired: (@Sendable (NextcloudSettings) async -> Bool)?
@@ -118,7 +120,9 @@ import Observation
         self.sleep = sleep
         self.now = now
         self.pushSleep = pushSleep
-        self.lastActivity = now()
+        let start = now()
+        self.lastActivity = start
+        self.lastExchangeStart = start
         provider = allowed ? (SyncMethod(rawValue: defaults.string(forKey: PrefKey.syncMethod) ?? "") ?? .off) : .off
         failure = allowed ? defaults.string(forKey: Self.failureKey).flatMap(Failure.init(rawValue:)) : nil
         if failure != nil {
@@ -274,11 +278,13 @@ import Observation
     public func localChanges(immediate: Bool = false) {
         lastActivity = now()
         if provider == .libresync {
-            scheduleNearby(after: immediate ? .zero : .seconds(10))
+            if immediate { scheduleNearby() }
             return
         }
         if isSyncing { editsDuringSync = true }
-        else { schedule(after: immediate ? .zero : editDelay, forEdit: !immediate) }
+        else {
+            schedule(after: immediate ? .zero : editWindowRemaining, forEdit: !immediate)
+        }
     }
 
     public func refreshStatus() async {
@@ -358,6 +364,7 @@ import Observation
         scheduled?.cancel(); scheduled = nil
         editScheduled = false
         isSyncing = true
+        lastExchangeStart = now()
         editsDuringSync = false
         foregroundRetry = false
         let admittedGeneration = generation
@@ -387,7 +394,8 @@ import Observation
             isSyncing = false
             isStopping = false
             active = nil
-            schedule(after: foregroundRetry ? .zero : editsDuringSync ? editDelay : pollDelay)
+            schedule(after: foregroundRetry ? .zero : editsDuringSync ? editWindowRemaining : pollDelay,
+                     forEdit: editsDuringSync && !foregroundRetry)
         }
         active = task
         await task.value
@@ -466,6 +474,7 @@ import Observation
         scheduled?.cancel(); scheduled = nil
         editScheduled = false
         isSyncing = true
+        lastExchangeStart = now()
         editsDuringSync = false
         foregroundRetry = false
         let admittedGeneration = generation
@@ -507,7 +516,8 @@ import Observation
             // Same hand-off as a foreground exchange: a return to the foreground while
             // the wake ran retries at once, edits made meanwhile upload promptly, and
             // otherwise the idle cycle is re-armed (no-op while still in the background).
-            schedule(after: foregroundRetry ? .zero : editsDuringSync ? editDelay : pollDelay)
+            schedule(after: foregroundRetry ? .zero : editsDuringSync ? editWindowRemaining : pollDelay,
+                     forEdit: editsDuringSync && !foregroundRetry)
             return committed
         }
         active = Task { _ = await exchange.value }
@@ -589,10 +599,20 @@ import Observation
     }
     private func stopPushMonitoring() {
         pushTask?.cancel(); pushTask = nil
+        pushWakeTask?.cancel(); pushWakeTask = nil
         if let stopPush { Task { await stopPush() } }
     }
+
+    public func pushHintAvailable() {
+        guard pushTask != nil, pushWakeTask == nil, let saved else { return }
+        pushWakeTask = Task { [weak self] in
+            await self?.pollPush(saved)
+            if !Task.isCancelled { self?.pushWakeTask = nil }
+        }
+    }
+
     private func updatePushMonitoring() {
-        guard eligible, saved?.automatic == true, !lowPowerMode, let saved, let pushHint else {
+        guard eligible, saved?.automatic == true, !lowPowerMode, let saved, pushHint != nil else {
             stopPushMonitoring()
             return
         }
@@ -601,17 +621,32 @@ import Observation
             while !Task.isCancelled {
                 do { try await pushSleep() } catch { return }
                 guard let self, self.eligible, !self.lowPowerMode, self.saved == saved else { return }
-                let hinted = await pushHint(saved.settings)
-                guard !Task.isCancelled, self.eligible, self.saved == saved else { return }
-                if hinted {
-                    if self.isSyncing { self.editsDuringSync = true }
-                    else { await self.syncNow() }
-                }
+                await self.pollPush(saved)
+            }
+        }
+    }
+
+    private func pollPush(_ connection: NextcloudConnection) async {
+        guard !Task.isCancelled, eligible, !lowPowerMode, saved == connection,
+              connection.automatic, let pushHint, await pushHint(connection.settings),
+              !Task.isCancelled, eligible, !lowPowerMode, saved == connection else { return }
+        if isSyncing {
+            editsDuringSync = true
+        } else {
+            let delay = editWindowRemaining
+            if lastAttemptAt != nil, delay > .zero {
+                schedule(after: delay, forEdit: true)
+            } else {
+                await syncNow()
             }
         }
     }
 
     private var editDelay: Duration { .milliseconds(Int64(syncEditDelayMs())) }
+    private var editWindowRemaining: Duration {
+        let elapsedMs = UInt64(max(0, now() - lastExchangeStart) * 1_000)
+        return .milliseconds(Int64(syncFirstEditDelayMs(sinceExchangeMs: elapsedMs)))
+    }
     private var pollDelay: Duration {
         .milliseconds(Int64(syncPollDelayMs(idleMs: UInt64(max(0, now() - lastActivity) * 1_000))))
     }
@@ -629,13 +664,13 @@ import Observation
             await self?.syncNow()
         }
     }
-    private func scheduleNearby(after delay: Duration) {
+    private func scheduleNearby() {
         scheduled?.cancel(); scheduled = nil
         editScheduled = false
         guard allowed, foreground, provider == .libresync, transitions == 0,
               !isSuspended, !lowPowerMode, nearby?.phase == .running else { return }
         scheduled = Task { [weak self, sleep] in
-            do { try await sleep(delay) } catch { return }
+            do { try await sleep(.zero) } catch { return }
             guard !Task.isCancelled, let self,
                   self.foreground, self.provider == .libresync,
                   !self.isSuspended, !self.lowPowerMode else { return }

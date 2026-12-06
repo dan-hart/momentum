@@ -182,7 +182,7 @@ fn regular_file(path: &Path) -> io::Result<bool> {
         Err(e) => Err(e),
     }
 }
-fn write_synced(path: &Path, data: &[u8]) -> io::Result<()> {
+fn write_file(path: &Path, data: &[u8]) -> io::Result<File> {
     regular_file(path)?;
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -193,6 +193,33 @@ fn write_synced(path: &Path, data: &[u8]) -> io::Result<()> {
     }
     let mut file = options.open(path)?;
     file.write_all(data)?;
+    Ok(file)
+}
+fn write_synced(path: &Path, data: &[u8]) -> io::Result<()> {
+    write_file(path, data)?.sync_all()
+}
+/// Submit a transaction member before the full flush of its containing directory.
+/// On Apple, that directory flush also flushes the same drive's cache. Use
+/// `write_synced` where a file needs its own durability before a rename.
+fn sync_transaction_member(file: &File) -> io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    {
+        use std::os::fd::AsRawFd;
+        extern "C" {
+            fn fsync(fd: i32) -> i32;
+        }
+        loop {
+            // The open File owns the descriptor for the duration of fsync.
+            if unsafe { fsync(file.as_raw_fd()) } == 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+    #[cfg(not(target_vendor = "apple"))]
     file.sync_all()
 }
 fn private_dir(path: &Path) -> io::Result<()> {
@@ -345,11 +372,11 @@ fn prepare_members(
     for name in files {
         if regular_file(&dir.join(name))? {
             fs::copy(dir.join(name), scratch.0.join(name))?;
-            File::open(scratch.0.join(name))?.sync_all()?;
+            sync_transaction_member(&File::open(scratch.0.join(name))?)?;
             present.push(name.to_string());
         }
     }
-    write_synced(
+    sync_transaction_member(&write_file(
         &scratch.0.join("manifest.json"),
         &serde_json::to_vec(&Manifest {
             version: 1,
@@ -358,7 +385,7 @@ fn prepare_members(
             portable_only,
             initialize_metadata,
         })?,
-    )?;
+    )?)?;
     sync_dir(&scratch.0)?;
     let journal = dir.join(JOURNAL);
     fs::rename(&scratch.0, &journal)?;
@@ -454,7 +481,7 @@ fn save_locked(dir: &Path, images: [Vec<u8>; 3], checkpoint: impl Fn(Step)) -> i
         checkpoint(Step::Prepared);
         // Prepare every new file before replacing any member of the live image.
         for (name, data) in FILES.iter().zip(&images) {
-            write_synced(&dir.join(format!("{name}.tmp")), data)?;
+            sync_transaction_member(&write_file(&dir.join(format!("{name}.tmp")), data)?)?;
         }
         for (index, name) in FILES.iter().enumerate() {
             fs::rename(dir.join(format!("{name}.tmp")), dir.join(name))?;

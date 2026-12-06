@@ -162,6 +162,7 @@ mod imp {
         pub select_bar: TemplateChild<gtk::Box>,
         pub search_debounce: RefCell<Option<glib::SourceId>>,
         pub sync_debounce: RefCell<Option<glib::SourceId>>,
+        pub sync_waiting_for_exchange: Cell<bool>,
         pub sync_activity_at: Cell<std::time::Instant>,
         pub push_check_running: Cell<bool>,
         pub push_sync_pending: Cell<bool>,
@@ -243,6 +244,7 @@ mod imp {
                 select_bar: Default::default(),
                 search_debounce: Default::default(),
                 sync_debounce: Default::default(),
+                sync_waiting_for_exchange: Cell::new(false),
                 sync_activity_at: Cell::new(std::time::Instant::now()),
                 push_check_running: Cell::new(false),
                 push_sync_pending: Cell::new(false),
@@ -496,6 +498,18 @@ fn ordinal(d: u32) -> String {
 /// background thread and are handed to the main loop.
 #[cfg(target_os = "linux")]
 struct CliBridge(glib::SendWeakRef<MomentumWindow>);
+
+struct PushBridge(glib::SendWeakRef<MomentumWindow>);
+impl momentum_core::NextcloudPushDelegate for PushBridge {
+    fn hint_available(&self) {
+        let window = self.0.clone();
+        glib::idle_add_once(move || {
+            if let Some(window) = window.upgrade() {
+                window.poll_nextcloud_push();
+            }
+        });
+    }
+}
 #[cfg(target_os = "linux")]
 impl momentum_core::ipc::CliDelegate for CliBridge {
     fn store_changed(&self) {
@@ -683,6 +697,7 @@ impl MomentumWindow {
                     if let Some(id) = w.imp().sync_debounce.borrow_mut().take() {
                         id.remove();
                     }
+                    w.imp().sync_waiting_for_exchange.set(false);
                     w.imp().nearby_syncing.set(false);
                     w.set_sync_error(None);
                     if !w.imp().local_reset_active.get() {
@@ -1214,6 +1229,8 @@ impl MomentumWindow {
                 }
             ),
         );
+        self.engine()
+            .set_nextcloud_push_delegate(Arc::new(PushBridge(glib::SendWeakRef::from(self.downgrade()))));
         glib::timeout_add_local(
             std::time::Duration::from_secs(1),
             glib::clone!(
@@ -1603,6 +1620,7 @@ impl MomentumWindow {
                     }
                 }
                 w.update_background_status();
+                w.resume_sync_after_exchange();
             }
         ));
     }
@@ -2543,14 +2561,30 @@ impl MomentumWindow {
     fn schedule_sync(&self) {
         let imp = self.imp();
         imp.sync_activity_at.set(std::time::Instant::now());
+        self.schedule_sync_after(self.sync_edit_window_remaining());
+    }
+
+    fn sync_edit_window_remaining(&self) -> u64 {
+        let elapsed_ms = self.imp().sync_attempt_at.get().elapsed().as_millis() as u64;
+        momentum_core::sync_first_edit_delay_ms(elapsed_ms)
+    }
+
+    fn resume_sync_after_exchange(&self) {
+        if self.imp().sync_waiting_for_exchange.replace(false) {
+            self.schedule_sync_after(self.sync_edit_window_remaining());
+        }
+    }
+
+    fn schedule_sync_after(&self, delay_ms: u64) {
+        let imp = self.imp();
         if !imp.settings.boolean("auto-sync") || !self.sync_configured() {
             return;
         }
-        if imp.sync_debounce.borrow().is_some() {
+        if imp.sync_debounce.borrow().is_some() || imp.sync_waiting_for_exchange.get() {
             return;
         }
         let id = glib::timeout_add_local_once(
-            std::time::Duration::from_millis(momentum_core::sync_edit_delay_ms()),
+            std::time::Duration::from_millis(delay_ms),
             glib::clone!(
                 #[weak(rename_to = w)]
                 self,
@@ -2561,8 +2595,13 @@ impl MomentumWindow {
                         return;
                     }
                     if w.imp().syncing.get() {
-                        w.schedule_sync(); // a sync is running; try again after it
+                        w.imp().sync_waiting_for_exchange.set(true);
                     } else if w.imp().push_sync_pending.get() || w.engine().pending_count() > 0 {
+                        let remaining = w.sync_edit_window_remaining();
+                        if remaining > 0 {
+                            w.schedule_sync_after(remaining);
+                            return;
+                        }
                         w.imp().push_sync_pending.set(false);
                         w.sync();
                     }
@@ -4562,7 +4601,6 @@ impl MomentumWindow {
         if imp.local_reset_active.get() {
             return;
         }
-        imp.sync_attempt_at.set(std::time::Instant::now());
         if std::env::var_os("MOMENTUM_DEMO").is_some() {
             return;
         }
@@ -4583,6 +4621,7 @@ impl MomentumWindow {
         if imp.syncing.replace(true) {
             return;
         }
+        imp.sync_attempt_at.set(std::time::Instant::now());
         self.update_sync_button();
         let mut settings = self.nextcloud_settings();
         let engine = self.engine();
@@ -4635,6 +4674,7 @@ impl MomentumWindow {
                     }
                 }
                 w.update_background_status();
+                w.resume_sync_after_exchange();
             }
         ));
     }
@@ -5122,6 +5162,7 @@ impl MomentumWindow {
                             }
                             win.p2p_apply_setting();
                             win.refresh();
+                            win.resume_sync_after_exchange();
                         }
                     ));
                 }

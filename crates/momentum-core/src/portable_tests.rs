@@ -281,6 +281,230 @@ fn nextcloud(d: &mock_dav::MockDav) -> NextcloudSettings {
         encryption_password: None,
     }
 }
+const BENCHMARK_SYNC_FILE: &str = "/remote.php/dav/files/u/legacy/sync-data.json";
+
+fn changed_remote_polls(task_count: usize, sample_count: usize, latency_ms: u64) -> (Vec<u128>, usize) {
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::time::Instant;
+
+    let dav = mock_dav::MockDav::start();
+    dav.get_delay_ms.store(latency_ms, SeqCst);
+    let (receiver, _dir) = engine();
+    let mut settings = nextcloud(&dav);
+    settings.compress = true;
+    settings.encryption_password = Some("benchmark fixture key".into());
+    let mut file = momentum_sync::SyncFile {
+        version: 2,
+        sync_version: 1,
+        schema_version: momentum_model::SCHEMA_VERSION,
+        vector_clock: Default::default(),
+        last_modified: 1,
+        client_id: "benchmark-fixture".into(),
+        state: momentum_model::AppData::fresh(),
+        archive_young: None,
+        archive_old: None,
+        recent_ops: Vec::new(),
+        oldest_op_sync_version: None,
+    };
+    for i in 0..task_count {
+        let task = momentum_model::Task::new(&format!("Fixture task {i}"), momentum_model::INBOX_PROJECT_ID);
+        file.state.task.insert(&task.id.clone(), task);
+    }
+    let first_id = file.state.task.ids[0].clone();
+    let publish = |file: &momentum_sync::SyncFile| {
+        let body = momentum_sync::encode(file, settings.compress, settings.encryption_password.as_deref()).unwrap();
+        dav.set_raw(BENCHMARK_SYNC_FILE, body.into_bytes());
+    };
+    publish(&file);
+    assert!(receiver.sync_nextcloud(settings.clone()).unwrap().downloaded);
+    let gets = dav.gets.load(SeqCst);
+    let mut times = Vec::with_capacity(sample_count);
+    for n in 0..sample_count {
+        let title = format!("Remote edit {n}");
+        file.state.task.entities.get_mut(&first_id).unwrap().title = title.clone();
+        publish(&file);
+        let start = Instant::now();
+        let report = receiver.sync_nextcloud(settings.clone()).unwrap();
+        times.push(start.elapsed().as_micros());
+        assert!(report.downloaded && !report.uploaded);
+        assert_eq!(receiver.task_detail(first_id.clone()).unwrap().title, title);
+    }
+    assert_eq!(receiver.pending_count(), 0);
+    assert_eq!(receiver.all_tasks().len(), task_count);
+    (times, dav.gets.load(SeqCst) - gets)
+}
+
+#[test]
+fn a_changed_legacy_poll_downloads_the_body_once() {
+    let (_, gets) = changed_remote_polls(1, 1, 0);
+    assert_eq!(gets, 1);
+}
+
+#[test]
+fn a_damaged_legacy_replacement_is_rejected_without_a_second_get() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    let dav = mock_dav::MockDav::start();
+    let (receiver, _dir) = engine();
+    let settings = nextcloud(&dav);
+    receiver.add_task("Local data".into(), View::Today);
+    assert!(receiver.sync_nextcloud(settings.clone()).unwrap().uploaded);
+    let before = dav.gets.load(SeqCst);
+    let last_success = receiver.sync_status().last_nextcloud_ms;
+    dav.set_raw(BENCHMARK_SYNC_FILE, b"pf_2__broken".to_vec());
+
+    assert!(receiver.sync_nextcloud(settings).is_err());
+    assert_eq!(receiver.all_tasks()[0].title, "Local data");
+    assert_eq!(receiver.sync_status().last_nextcloud_ms, last_success);
+    assert_eq!(dav.gets.load(SeqCst) - before, 1);
+}
+
+#[test]
+#[ignore = "release timing for changed Nextcloud polls on an isolated store"]
+fn benchmark_changed_legacy_polls() {
+    for added_get_ms in [0, 60] {
+        let (mut times, gets) = changed_remote_polls(10_000, 11, added_get_ms);
+        times.sort_unstable();
+        eprintln!(
+            "changed legacy polls: added_get_ms={added_get_ms} median_us={} samples_us={times:?} gets={gets}",
+            times[times.len() / 2]
+        );
+    }
+}
+
+#[test]
+#[ignore = "release timing for a local edit through two isolated Nextcloud clients"]
+fn benchmark_legacy_edit_to_peer_visibility() {
+    let previous_delay = sync_edit_delay_ms();
+    let quiet_edit_delay = sync_first_edit_delay_ms(previous_delay);
+    for edit_delay_ms in [previous_delay, quiet_edit_delay] {
+        measure_legacy_edit_to_peer_visibility(edit_delay_ms);
+    }
+}
+
+fn measure_legacy_edit_to_peer_visibility(edit_delay_ms: u64) {
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::time::{Duration, Instant};
+
+    let dav = mock_dav::MockDav::start();
+    let settings = nextcloud(&dav);
+    let (writer, _writer_dir) = engine();
+    let (reader, _reader_dir) = engine();
+    assert!(writer.add_task("Seed task".into(), View::Today).changed);
+    assert!(writer.sync_nextcloud(settings.clone()).unwrap().uploaded);
+    assert!(reader.sync_nextcloud(settings.clone()).unwrap().downloaded);
+    let get_delay_ms = 60;
+    dav.get_delay_ms.store(get_delay_ms, SeqCst);
+    let mut edit_times = Vec::new();
+    let mut writer_exchange_times = Vec::new();
+    let mut reader_exchange_times = Vec::new();
+    let mut publish_times = Vec::new();
+    let mut visible_times = Vec::new();
+    let gets = dav.gets.load(SeqCst);
+    let puts = dav.puts.load(SeqCst);
+
+    for sample in 0..9 {
+        let title = format!("Edit to peer fixture {sample}");
+        let start = Instant::now();
+        assert!(writer.add_task(title.clone(), View::Today).changed);
+        edit_times.push(start.elapsed().as_micros());
+        std::thread::sleep(Duration::from_millis(edit_delay_ms));
+        let writer_start = Instant::now();
+        let report = writer.sync_nextcloud(settings.clone()).unwrap();
+        writer_exchange_times.push(writer_start.elapsed().as_micros());
+        assert!(report.uploaded && report.ops_uploaded > 0);
+        publish_times.push(start.elapsed().as_micros());
+
+        // Wake the reader once publication completes. Push delivery and polling
+        // cadence require a separate measurement with a native coordinator.
+        let reader_start = Instant::now();
+        assert!(reader.sync_nextcloud(settings.clone()).unwrap().downloaded);
+        assert!(reader.all_tasks().iter().any(|task| task.title == title));
+        reader_exchange_times.push(reader_start.elapsed().as_micros());
+        visible_times.push(start.elapsed().as_micros());
+    }
+
+    assert_eq!(writer.pending_count(), 0);
+    assert_eq!(reader.pending_count(), 0);
+    edit_times.sort_unstable();
+    writer_exchange_times.sort_unstable();
+    reader_exchange_times.sort_unstable();
+    publish_times.sort_unstable();
+    visible_times.sort_unstable();
+    eprintln!(
+        "legacy edit to peer: added_get_ms={get_delay_ms} edit_delay_ms={edit_delay_ms} \
+         local_edit_median_us={} writer_exchange_median_us={} reader_exchange_median_us={} \
+         publish_median_us={} visible_median_us={} publish_samples_us={publish_times:?} \
+         visible_samples_us={visible_times:?} gets={} puts={}",
+        edit_times[edit_times.len() / 2],
+        writer_exchange_times[writer_exchange_times.len() / 2],
+        reader_exchange_times[reader_exchange_times.len() / 2],
+        publish_times[publish_times.len() / 2],
+        visible_times[visible_times.len() / 2],
+        dav.gets.load(SeqCst) - gets,
+        dav.puts.load(SeqCst) - puts,
+    );
+}
+
+#[test]
+#[ignore = "release timing for a queued edit through an isolated Nextcloud peer"]
+fn benchmark_nextcloud_followup_edit() {
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::time::{Duration, Instant};
+
+    let dav = mock_dav::MockDav::start();
+    let settings = nextcloud(&dav);
+    let (writer, _writer_dir) = engine();
+    let (reader, reader_dir) = engine();
+    assert!(writer.add_task("Queue fixture seed".into(), View::Today).changed);
+    assert!(writer.sync_nextcloud(settings.clone()).unwrap().uploaded);
+    assert!(reader.sync_nextcloud(settings.clone()).unwrap().downloaded);
+    dav.get_delay_ms.store(60, SeqCst);
+    for previous in [true, false] {
+        let mut post_exchange = Vec::new();
+        let mut edit_to_peer = Vec::new();
+        for n in 0..5 {
+            let title = format!("Queued fixture {previous} {n}");
+            assert!(writer.add_task(format!("Initial {title}"), View::Today).changed);
+            let (published, release) = dav.pause_next_put();
+            let exchange_start = Instant::now();
+            let edit_start = std::thread::scope(|scope| {
+                let first = scope.spawn(|| writer.sync_nextcloud(settings.clone()).unwrap());
+                published.recv_timeout(Duration::from_secs(3)).unwrap();
+                let edit_start = Instant::now();
+                assert!(writer.add_task(title.clone(), View::Today).changed);
+                // Hold the WebDAV reply beyond the existing start-to-start window.
+                std::thread::sleep(Duration::from_millis(800).saturating_sub(exchange_start.elapsed()));
+                release.send(()).unwrap();
+                assert!(first.join().unwrap().uploaded);
+                assert_eq!(writer.pending_count(), 1);
+                edit_start
+            });
+            let first_finished = Instant::now();
+            let delay = if previous {
+                sync_edit_delay_ms()
+            } else {
+                sync_first_edit_delay_ms(exchange_start.elapsed().as_millis() as u64)
+            };
+            std::thread::sleep(Duration::from_millis(delay));
+            assert!(writer.sync_nextcloud(settings.clone()).unwrap().uploaded);
+            assert!(reader.sync_nextcloud(settings.clone()).unwrap().downloaded);
+            assert!(reader.all_tasks().iter().any(|task| task.title == title));
+            let visible = Instant::now();
+            post_exchange.push(visible.duration_since(first_finished).as_micros());
+            edit_to_peer.push(visible.duration_since(edit_start).as_micros());
+            let reopened = Engine::open_checked(reader_dir.path().to_string_lossy().into_owned()).unwrap();
+            assert!(reopened.all_tasks().iter().any(|task| task.title == title));
+        }
+        post_exchange.sort_unstable();
+        edit_to_peer.sort_unstable();
+        eprintln!(
+            "Nextcloud follow-up: previous={previous} post_exchange_median_us={} edit_to_peer_median_us={} post_exchange_us={post_exchange:?} edit_to_peer_us={edit_to_peer:?}",
+            post_exchange[2], edit_to_peer[2],
+        );
+    }
+}
+
 #[test]
 fn native_empty_task_and_backup_stores_can_seed_the_compatible_nextcloud_envelope() {
     for mode in ["empty", "task", "native-backup"] {

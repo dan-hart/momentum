@@ -487,3 +487,90 @@ fn verified_folder_copy_witness_prevents_rebootstrap_after_manifest_loss() {
     assert_eq!(dav.puts.load(Ordering::SeqCst), puts);
     assert_eq!(s.state.task.entities.len(), 1);
 }
+
+#[test]
+#[ignore = "release timing for a cold optimized Nextcloud catch-up"]
+fn benchmark_optimized_cold_catch_up() {
+    let seed = MockDav::start();
+    let c = cfg(&seed);
+    let (mut writer, _writer_dir) = fixture();
+    add(&mut writer, "Checkpoint task");
+    run(&c, &mut writer).unwrap();
+    for i in 1..CHECKPOINT_INTERVAL {
+        add(&mut writer, &format!("Batch task {i}"));
+        run(&c, &mut writer).unwrap();
+    }
+    let head = manifest(&seed, &c);
+    assert_eq!(head.batches.len(), CHECKPOINT_INTERVAL - 1);
+    seed.get_delay_ms.store(60, Ordering::SeqCst);
+
+    let mut samples = Vec::new();
+    let mut requests = Vec::new();
+    for _ in 0..3 {
+        let (mut receiver, _receiver_dir) = fixture();
+        let before = seed.gets.load(Ordering::SeqCst);
+        let started = Instant::now();
+        let report = run(&c, &mut receiver).unwrap();
+        samples.push(started.elapsed().as_micros());
+        assert!(report.downloaded && !report.uploaded);
+        assert_eq!(receiver.state.task.ids, writer.state.task.ids);
+        requests.push(seed.gets.load(Ordering::SeqCst) - before);
+    }
+    samples.sort_unstable();
+    eprintln!(
+        "cold optimized catch-up: median_us={} samples_us={samples:?} gets={requests:?}",
+        samples[1]
+    );
+}
+
+#[test]
+fn cold_catch_up_overlaps_batch_downloads() {
+    let dav = MockDav::start();
+    let c = cfg(&dav);
+    let (mut writer, _writer_dir) = fixture();
+    add(&mut writer, "Initial task");
+    run(&c, &mut writer).unwrap();
+    for i in 1..5 {
+        add(&mut writer, &format!("Batch task {i}"));
+        run(&c, &mut writer).unwrap();
+    }
+    dav.get_delay_ms.store(60, Ordering::SeqCst);
+
+    let (mut receiver, _receiver_dir) = fixture();
+    let report = run(&c, &mut receiver).unwrap();
+    assert!(report.downloaded && !report.uploaded);
+    assert_eq!(receiver.state.task.ids, writer.state.task.ids);
+    assert!(
+        dav.max_delayed_gets.load(Ordering::SeqCst) > 1,
+        "batch downloads ran serially"
+    );
+}
+
+#[test]
+fn oversized_batch_falls_back_and_replays_before_the_following_batch() {
+    let dav = MockDav::start();
+    let c = cfg(&dav);
+    let (mut writer, _writer_dir) = fixture();
+    add(&mut writer, "Initial task");
+    run(&c, &mut writer).unwrap();
+
+    let mut task = Task::new("Large task", INBOX_PROJECT_ID);
+    task.notes = Some("x".repeat(1 << 20));
+    let id = task.id.clone();
+    writer.dispatch(Action::AddTask { task, bottom: true });
+    run(&c, &mut writer).unwrap();
+    writer.dispatch(Action::UpdateTask {
+        id: id.clone(),
+        changes: [("title".into(), serde_json::json!("Updated title"))]
+            .into_iter()
+            .collect(),
+    });
+    run(&c, &mut writer).unwrap();
+
+    let (mut receiver, _receiver_dir) = fixture();
+    assert!(run(&c, &mut receiver).unwrap().downloaded);
+    let received = &receiver.state.task.entities[&id];
+    assert_eq!(received.title, "Updated title");
+    assert_eq!(received.notes.as_ref().unwrap().len(), 1 << 20);
+    assert_eq!(receiver.state.task.ids, writer.state.task.ids);
+}

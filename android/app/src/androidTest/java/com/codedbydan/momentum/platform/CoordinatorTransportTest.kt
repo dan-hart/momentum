@@ -392,6 +392,7 @@ class CoordinatorTransportTest {
         @Volatile var copies = 0
         @Volatile var parked: String? = null
         @Volatile var body: String? = "damaged-fixture"
+        private var revision = 0
         private val serving = thread(name = "momentum-isolated-recovery") {
             while (running.get()) runCatching { socket.accept().use { connection ->
                 connection.soTimeout = 5_000
@@ -411,15 +412,19 @@ class CoordinatorTransportTest {
                 while (offset < length) { val count = input.read(bytes, offset, length - offset); check(count > 0); offset += count }
                 val (status, payload) = when (request.first()) {
                     "GET" -> 200 to body.orEmpty()
-                    "PROPFIND" -> 207 to "<d:multistatus xmlns:d=\"DAV:\"><d:getcontentlength>${body.orEmpty().toByteArray().size}</d:getcontentlength><d:getetag>&quot;fixture&quot;</d:getetag></d:multistatus>"
+                    "PROPFIND" -> 207 to "<d:multistatus xmlns:d=\"DAV:\"><d:getcontentlength>${body.orEmpty().toByteArray().size}</d:getcontentlength><d:getetag>&quot;fixture-$revision&quot;</d:getetag></d:multistatus>"
                     "COPY" -> {
                         check(headers["destination"]?.endsWith("sync-data.json.damaged") == true)
                         parked = body; copies++; 201 to ""
                     }
-                    "PUT" -> { body = bytes.toString(Charsets.UTF_8); 201 to "" }
+                    "PUT" -> {
+                        body = bytes.toString(Charsets.UTF_8)
+                        revision++
+                        201 to ""
+                    }
                     else -> 400 to ""
                 }
-                val response = "HTTP/1.1 $status Fixture\r\nContent-Length: ${payload.toByteArray().size}\r\nOC-ETag: \"fixture\"\r\nConnection: close\r\n\r\n$payload"
+                val response = "HTTP/1.1 $status Fixture\r\nContent-Length: ${payload.toByteArray().size}\r\nOC-ETag: \"fixture-$revision\"\r\nConnection: close\r\n\r\n$payload"
                 connection.getOutputStream().write(response.toByteArray())
             } }
         }

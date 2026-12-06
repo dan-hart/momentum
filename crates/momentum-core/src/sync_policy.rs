@@ -3,10 +3,24 @@
 //! One foreground cadence policy for every native client. OS background scheduling
 //! remains native; these durations never authorize waking a suspended app.
 
-/// Bounded first-edit coalescing window. Callers retain the first scheduled wake.
+/// Ask the native foreground executor to check for a latched Nextcloud hint.
+/// Implementations enqueue work and return immediately.
+#[cfg_attr(feature = "ffi", uniffi::export(with_foreign))]
+pub trait NextcloudPushDelegate: Send + Sync {
+    fn hint_available(&self);
+}
+
+/// Coalescing window for recent exchanges and in-flight follow-ups.
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn sync_edit_delay_ms() -> u64 {
     750
+}
+
+/// Time until another automatic edit or hint can start an exchange.
+/// Time already spent in the current exchange counts toward the window.
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn sync_first_edit_delay_ms(since_exchange_ms: u64) -> u64 {
+    sync_edit_delay_ms().saturating_sub(since_exchange_ms)
 }
 
 /// Foreground reconciliation interval from monotonic idle time, not wall-clock time.
@@ -26,6 +40,16 @@ mod tests {
     #[test]
     fn edits_have_a_bounded_subsecond_coalescing_window() {
         assert_eq!(sync_edit_delay_ms(), 750);
+    }
+
+    #[test]
+    fn an_edit_after_a_quiet_exchange_interval_is_eligible_immediately() {
+        assert_eq!(sync_first_edit_delay_ms(0), 750);
+        assert_eq!(sync_first_edit_delay_ms(500), 250);
+        assert_eq!(sync_first_edit_delay_ms(749), 1);
+        for elapsed_ms in [750, 751, u64::MAX] {
+            assert_eq!(sync_first_edit_delay_ms(elapsed_ms), 0);
+        }
     }
 
     #[test]

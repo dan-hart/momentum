@@ -252,7 +252,7 @@ impl NextcloudCfg {
 /// without reading the sync file or changing remote/local data. A missing collection
 /// is valid because the first real sync creates it after authenticating the account root.
 pub fn probe_guarded(cfg: &NextcloudCfg, timeout: Duration, is_current: impl Fn() -> bool) -> Result<(), SyncError> {
-    let guard = ExchangeGuard {
+    let guard: ExchangeGuard<'_> = ExchangeGuard {
         current: &is_current,
         deadline: Instant::now() + timeout,
     };
@@ -347,11 +347,11 @@ impl BudgetAgent {
     }
 }
 
-struct ExchangeGuard<'a> {
-    current: &'a dyn Fn() -> bool,
+struct ExchangeGuard<'a, F: ?Sized = dyn Fn() -> bool + 'a> {
+    current: &'a F,
     deadline: Instant,
 }
-impl ExchangeGuard<'_> {
+impl<F: Fn() -> bool + ?Sized> ExchangeGuard<'_, F> {
     fn check(&self) -> Result<(), SyncError> {
         if !(self.current)() {
             return Err(SyncError::Cancelled);
@@ -430,6 +430,25 @@ enum Download {
     Missing,
     Unchanged,
 }
+enum DownloadBody {
+    File(String, String),
+    Missing,
+    Unchanged,
+}
+impl DownloadBody {
+    fn decode(self, cfg: &NextcloudCfg, guard: &ExchangeGuard<'_>) -> Result<Download, SyncError> {
+        match self {
+            Self::File(body, tag) => {
+                guard.check()?;
+                let decoded = decode(&body, cfg.encrypt_key.as_deref())?;
+                guard.check()?;
+                Ok(Download::File(decoded, tag, body))
+            }
+            Self::Missing => Ok(Download::Missing),
+            Self::Unchanged => Ok(Download::Unchanged),
+        }
+    }
+}
 fn download_validated(
     cfg: &NextcloudCfg,
     guard: &ExchangeGuard<'_>,
@@ -437,7 +456,16 @@ fn download_validated(
 ) -> Result<Download, SyncError> {
     guard.retry_read(|| download_once(cfg, guard, known))
 }
+
 fn download_once(cfg: &NextcloudCfg, guard: &ExchangeGuard<'_>, known: Option<&str>) -> Result<Download, SyncError> {
+    download_body(cfg, guard, known)?.decode(cfg, guard)
+}
+
+fn download_body(
+    cfg: &NextcloudCfg,
+    guard: &ExchangeGuard<'_>,
+    known: Option<&str>,
+) -> Result<DownloadBody, SyncError> {
     let mut request = guard.agent()?.get(&cfg.file_url()).header("Authorization", &cfg.auth());
     if let Some(tag) = known {
         request = request.header("If-None-Match", tag);
@@ -446,17 +474,19 @@ fn download_once(cfg: &NextcloudCfg, guard: &ExchangeGuard<'_>, known: Option<&s
     guard.check()?;
     match result {
         Ok(mut r) => {
-            if r.status() == 304 && known.is_some() {
-                return Ok(Download::Unchanged);
+            if let Some(known) = known.filter(|_| r.status() == 304) {
+                return if etag(&r).is_none_or(|tag| tag == known) {
+                    Ok(DownloadBody::Unchanged)
+                } else {
+                    Err(SyncError::UploadUnverified)
+                };
             }
             let tag = etag(&r).unwrap_or_default();
             let body = r.body_mut().with_config().limit(512 << 20).read_to_string()?;
             guard.check()?;
-            let decoded = decode(&body, cfg.encrypt_key.as_deref())?;
-            guard.check()?;
-            Ok(Download::File(decoded, tag, body))
+            Ok(DownloadBody::File(body, tag))
         }
-        Err(ureq::Error::StatusCode(404)) => Ok(Download::Missing),
+        Err(ureq::Error::StatusCode(404)) => Ok(DownloadBody::Missing),
         Err(e) => Err(e.into()),
     }
 }
@@ -525,15 +555,22 @@ fn upload(
     cfg: &NextcloudCfg,
     body: &str,
     expected: Option<&str>,
+    file: &SyncFile,
     guard: &ExchangeGuard<'_>,
 ) -> Result<String, SyncError> {
-    upload_named(cfg, SYNC_FILE, body, expected, guard)
+    // Nextcloud can keep a cached ETag when the storage modification time
+    // has not changed. Consecutive revisions select opposite seconds near
+    // the edit time, so even writes in one second invalidate peer caches.
+    let seconds = file.last_modified / 1_000;
+    let modified = seconds - seconds % 2 + file.sync_version % 2;
+    upload_named(cfg, SYNC_FILE, body, expected, Some(modified), guard)
 }
 fn upload_named(
     cfg: &NextcloudCfg,
     name: &str,
     body: &str,
     expected: Option<&str>,
+    modified: Option<u64>,
     guard: &ExchangeGuard<'_>,
 ) -> Result<String, SyncError> {
     let sent = body.len() as u64;
@@ -548,6 +585,9 @@ fn upload_named(
             .header("Content-Type", "application/octet-stream")
             .header("OC-Checksum", &checksum)
             .header("X-Expected-Entity-Length", sent.to_string());
+        if let Some(modified) = modified {
+            req = req.header("X-OC-Mtime", modified.to_string());
+        }
         req = match expected {
             Some(tag) if tag.starts_with('"') && tag.ends_with('"') => req.header("If-Match", tag),
             Some(_) => return Err(SyncError::Conflict),
@@ -564,7 +604,7 @@ fn upload_named(
                 if kept != sent {
                     return Err(SyncError::UploadIncomplete { sent, kept });
                 }
-                if !tag.starts_with('"') || !tag.ends_with('"') || tag != verified_tag {
+                if !strong_etag(&tag) || tag != verified_tag || (modified.is_some() && expected == Some(tag.as_str())) {
                     // The verification may describe another device's same-size
                     // overwrite. Never cache its validator for our unadopted state.
                     return Err(SyncError::UploadUnverified);
@@ -600,7 +640,7 @@ pub fn replace_remote(
     timeout: Duration,
     is_current: impl Fn() -> bool,
 ) -> Result<Report, SyncError> {
-    let guard = ExchangeGuard {
+    let guard: ExchangeGuard<'_> = ExchangeGuard {
         current: &is_current,
         deadline: Instant::now() + timeout,
     };
@@ -644,6 +684,7 @@ pub fn replace_remote(
         cfg,
         &encode(&file, cfg.compress, cfg.encrypt_key.as_deref())?,
         expected,
+        &file,
         &guard,
     )?;
     store.pending.clear();
@@ -709,6 +750,35 @@ struct PersistedBaseline {
     digest: String,
     body: String,
 }
+impl PersistedBaseline {
+    fn read(cfg: &NextcloudCfg, store: &Store) -> Option<Self> {
+        let input = std::fs::File::open(store.dir().join(BASELINE_FILE)).ok()?;
+        if input.metadata().ok()?.len() > MAX_BASELINE_BYTES {
+            return None;
+        }
+        let cached: Self = serde_json::from_reader(input.take(MAX_BASELINE_BYTES)).ok()?;
+        if cached.configuration != configuration_fingerprint(cfg)
+            || !strong_etag(&cached.tag)
+            || store.meta.last_etag.as_ref() != Some(&cached.tag)
+            || store.meta.last_sync_version != cached.sync_version
+            || cached.digest != sha256_hex(cached.body.as_bytes())
+        {
+            return None;
+        }
+        Some(cached)
+    }
+
+    fn validate(self, cfg: &NextcloudCfg) -> Option<ValidatedBaseline> {
+        let file = decode(&self.body, cfg.encrypt_key.as_deref()).ok()?;
+        (file.sync_version == self.sync_version).then(|| ValidatedBaseline {
+            cfg: cfg.clone(),
+            file,
+            tag: self.tag,
+            body: self.body,
+        })
+    }
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -738,34 +808,9 @@ impl ValidatedBaseline {
             && store.meta.last_etag.as_ref() == Some(&self.tag)
             && strong_etag(&self.tag)
     }
-    fn load(cfg: &NextcloudCfg, store: &Store) -> Option<Self> {
-        let path = store.dir().join(BASELINE_FILE);
-        let input = std::fs::File::open(path).ok()?;
-        if input.metadata().ok()?.len() > MAX_BASELINE_BYTES {
-            return None;
-        }
-        let cached: PersistedBaseline = serde_json::from_reader(input.take(MAX_BASELINE_BYTES)).ok()?;
-        if cached.configuration != configuration_fingerprint(cfg)
-            || !strong_etag(&cached.tag)
-            || cached.digest != sha256_hex(cached.body.as_bytes())
-        {
-            return None;
-        }
-        let file = decode(&cached.body, cfg.encrypt_key.as_deref()).ok()?;
-        if file.sync_version != cached.sync_version {
-            return None;
-        }
-        let baseline = Self {
-            cfg: cfg.clone(),
-            file,
-            tag: cached.tag,
-            body: cached.body,
-        };
-        baseline.matches(cfg, store).then_some(baseline)
-    }
     fn persist(&self, store: &Store) {
-        // This is only an acceleration hint. An interrupted/unwritable sidecar
-        // must never fail a successful exchange or acknowledge queued operations.
+        // The store commits task and sync state independently of this cache.
+        // On restart a missing, incomplete or stale image triggers a server read.
         let cached = PersistedBaseline {
             configuration: configuration_fingerprint(&self.cfg),
             tag: self.tag.clone(),
@@ -793,13 +838,27 @@ impl ValidatedBaseline {
             options.mode(0o600);
         }
         if let Ok(mut output) = options.open(&temporary) {
-            if output.write_all(&bytes).and_then(|_| output.sync_all()).is_ok() {
+            let written = output.write_all(&bytes).is_ok();
+            drop(output);
+            if written {
                 let _ = std::fs::rename(&temporary, store.dir().join(BASELINE_FILE));
             }
             let _ = std::fs::remove_file(temporary);
         }
     }
 }
+/// The result of a conditional GET before the engine clones its task store.
+pub enum IdleCheck {
+    Unchanged,
+    NeedsExchange(Option<PrefetchedDownload>),
+}
+
+/// A response from the current exchange, consumed once by its snapshot path.
+pub struct PrefetchedDownload {
+    cfg: NextcloudCfg,
+    remote: DownloadBody,
+}
+
 /// Validated remote baselines survive restart in an optional bounded sidecar;
 /// task, backup and sync formats remain unchanged.
 #[derive(Default)]
@@ -808,18 +867,17 @@ pub struct SyncSession {
     cache_path: Option<std::path::PathBuf>,
 }
 impl SyncSession {
-    /// Validate an idle engine before cloning its task store. The owner must
-    /// still recheck generation, configuration and pending edits under its lock.
-    /// A false result requires the ordinary exchange; it never adopts remote data.
-    pub fn validate_unchanged_guarded(
+    /// Check an idle store without cloning it. A changed response can be passed
+    /// to the snapshot path after the engine rechecks its generation.
+    pub fn check_idle_guarded(
         &mut self,
         cfg: &NextcloudCfg,
         last_sync_version: u64,
         last_etag: Option<&str>,
         timeout: Duration,
         is_current: impl Fn() -> bool,
-    ) -> Result<bool, SyncError> {
-        let guard = ExchangeGuard {
+    ) -> Result<IdleCheck, SyncError> {
+        let guard: ExchangeGuard<'_> = ExchangeGuard {
             current: &is_current,
             deadline: Instant::now() + timeout,
         };
@@ -831,32 +889,36 @@ impl SyncSession {
                     && Some(baseline.tag.as_str()) == last_etag
                     && strong_etag(&baseline.tag)
             }) else {
-                return Ok(false);
+                return Ok(IdleCheck::NeedsExchange(None));
             };
-            guard.retry_read(|| {
-                let response = guard
-                    .agent()?
-                    .get(&cfg.file_url())
-                    .header("Authorization", cfg.auth())
-                    .header("If-None-Match", &baseline.tag)
-                    .call();
-                guard.check()?;
-                match response {
-                    Ok(response) => {
-                        Ok(response.status() == 304 && etag(&response).is_none_or(|tag| tag == baseline.tag))
-                    }
-                    Err(ureq::Error::StatusCode(404)) => Ok(false),
-                    Err(error) => Err(error.into()),
-                }
-            })
+            match guard.retry_read(|| download_body(cfg, &guard, Some(&baseline.tag)))? {
+                DownloadBody::Unchanged => Ok(IdleCheck::Unchanged),
+                remote => Ok(IdleCheck::NeedsExchange(Some(PrefetchedDownload {
+                    cfg: cfg.clone(),
+                    remote,
+                }))),
+            }
         })();
-        if !matches!(result, Ok(true)) {
+        if !matches!(result, Ok(IdleCheck::Unchanged)) {
             self.validated = None;
             if let Some(path) = self.cache_path.as_ref() {
                 let _ = std::fs::remove_file(path);
             }
         }
         result
+    }
+
+    #[cfg(test)]
+    fn validate_unchanged_guarded(
+        &mut self,
+        cfg: &NextcloudCfg,
+        last_sync_version: u64,
+        last_etag: Option<&str>,
+        timeout: Duration,
+        is_current: impl Fn() -> bool,
+    ) -> Result<bool, SyncError> {
+        self.check_idle_guarded(cfg, last_sync_version, last_etag, timeout, is_current)
+            .map(|result| matches!(result, IdleCheck::Unchanged))
     }
 
     pub fn exchange_guarded(
@@ -866,7 +928,21 @@ impl SyncSession {
         timeout: Duration,
         is_current: impl Fn() -> bool,
     ) -> Result<Report, SyncError> {
-        let guard = ExchangeGuard {
+        self.exchange_prefetched_guarded(cfg, store, timeout, is_current, None)
+    }
+
+    pub fn exchange_prefetched_guarded(
+        &mut self,
+        cfg: &NextcloudCfg,
+        store: &mut Store,
+        timeout: Duration,
+        is_current: impl Fn() -> bool,
+        prefetched: Option<PrefetchedDownload>,
+    ) -> Result<Report, SyncError> {
+        let mut prefetched = prefetched
+            .filter(|response| &response.cfg == cfg)
+            .map(|response| response.remote);
+        let guard: ExchangeGuard<'_> = ExchangeGuard {
             current: &is_current,
             deadline: Instant::now() + timeout,
         };
@@ -877,8 +953,21 @@ impl SyncSession {
             if self.validated.as_ref().is_some_and(|v| !v.matches(cfg, store)) {
                 self.validated = None;
             }
-            if self.validated.is_none() {
-                self.validated = ValidatedBaseline::load(cfg, store).map(std::sync::Arc::new);
+            if self.validated.is_none() && prefetched.is_none() {
+                if let Some(cached) = PersistedBaseline::read(cfg, store) {
+                    let remote = guard.retry_read(|| download_body(cfg, &guard, Some(&cached.tag)))?;
+                    // Decrypt the persisted image only if the authenticated GET
+                    // confirms it is still current. An unusable 304 baseline
+                    // falls through to the ordinary unconditional exchange.
+                    if matches!(remote, DownloadBody::Unchanged) {
+                        self.validated = cached.validate(cfg).map(std::sync::Arc::new);
+                        if self.validated.is_some() {
+                            prefetched = Some(remote);
+                        }
+                    } else {
+                        prefetched = Some(remote);
+                    }
+                }
             }
             guard.check()?;
             let had_validated = self.validated.is_some();
@@ -889,6 +978,7 @@ impl SyncSession {
                 &is_current,
                 self.validated.as_ref(),
                 &mut validated,
+                prefetched,
             )?;
             guard.check()?;
             if let Some(baseline) = validated.as_ref() {
@@ -930,7 +1020,7 @@ pub fn exchange_guarded(
     timeout: Duration,
     is_current: impl Fn() -> bool,
 ) -> Result<Report, SyncError> {
-    exchange_inner(cfg, store, timeout, is_current, None, &mut None)
+    exchange_inner(cfg, store, timeout, is_current, None, &mut None, None)
 }
 fn exchange_inner(
     cfg: &NextcloudCfg,
@@ -939,8 +1029,9 @@ fn exchange_inner(
     is_current: impl Fn() -> bool,
     known: Option<&std::sync::Arc<ValidatedBaseline>>,
     validated: &mut Option<std::sync::Arc<ValidatedBaseline>>,
+    mut prefetched: Option<DownloadBody>,
 ) -> Result<Report, SyncError> {
-    let guard = ExchangeGuard {
+    let guard: ExchangeGuard<'_> = ExchangeGuard {
         current: &is_current,
         deadline: Instant::now() + timeout,
     };
@@ -948,7 +1039,14 @@ fn exchange_inner(
     let mut report = Report::default();
     for attempt in 0..3 {
         let conditional = known.filter(|_| attempt == 0);
-        let remote = download_validated(cfg, &guard, conditional.map(|v| v.tag.as_str()))?;
+        let optimistic = conditional.filter(|_| prefetched.is_none() && !store.pending.is_empty());
+        let remote = match (prefetched.take(), optimistic) {
+            (Some(remote), _) => remote.decode(cfg, &guard)?,
+            // The existing If-Match on PUT validates this exact baseline. A
+            // changed file triggers an ordinary fetch and rebase on retry.
+            (None, Some(baseline)) => Download::File(baseline.file.clone(), baseline.tag.clone(), String::new()),
+            (None, None) => download_validated(cfg, &guard, conditional.map(|v| v.tag.as_str()))?,
+        };
         let remote = match remote {
             Download::Unchanged => {
                 let baseline = conditional.ok_or(SyncError::UploadUnverified)?;
@@ -961,6 +1059,7 @@ fn exchange_inner(
             }
             other => other,
         };
+        let mut staged = None;
         let (mut file, tag, original_body) = match remote {
             Download::Unchanged => unreachable!("conditional response resolved above"),
             Download::File(f, tag, body) => {
@@ -979,8 +1078,15 @@ fn exchange_inner(
                     for p in &store.pending {
                         apply(&mut state, &p.action);
                     }
-                    store.state = state;
-                    store.meta.vector_clock = merge_clocks(&store.meta.vector_clock, &f.vector_clock);
+                    let clock = merge_clocks(&store.meta.vector_clock, &f.vector_clock);
+                    if optimistic.is_some() {
+                        // Keep the original snapshot intact if the server rejects
+                        // the stale upload and subsequently reports a missing file.
+                        staged = Some((state, clock));
+                    } else {
+                        store.state = state;
+                        store.meta.vector_clock = clock;
+                    }
                     report.downloaded = conditional.is_none_or(|v| v.tag != tag);
                 }
                 (f, Some(tag), body)
@@ -1035,15 +1141,24 @@ fn exchange_inner(
         file.oldest_op_sync_version = file.recent_ops.first().and_then(|o| o.sv);
         file.sync_version = sv;
         file.schema_version = SCHEMA_VERSION;
-        file.vector_clock = store.meta.vector_clock.clone();
+        let (state, clock) = staged
+            .as_ref()
+            .map_or((&store.state, &store.meta.vector_clock), |(state, clock)| {
+                (state, clock)
+            });
+        file.vector_clock = clock.clone();
         file.last_modified = now_ms();
         file.client_id = store.meta.client_id.clone();
-        file.state = store.state.clone();
+        file.state = state.clone();
         file.archive_young = file.state.rest.remove("archiveYoung").or(file.archive_young);
         file.archive_old = file.state.rest.remove("archiveOld").or(file.archive_old);
         let body = encode(&file, cfg.compress, cfg.encrypt_key.as_deref())?;
-        match upload(cfg, &body, tag.as_deref(), &guard) {
+        match upload(cfg, &body, tag.as_deref(), &file, &guard) {
             Ok(new_tag) => {
+                if let Some((state, clock)) = staged {
+                    store.state = state;
+                    store.meta.vector_clock = clock;
+                }
                 report.uploaded = true;
                 report.ops_uploaded = store.pending.len();
                 store.pending.clear();
@@ -1059,6 +1174,7 @@ fn exchange_inner(
                 return Ok(report);
             }
             Err(SyncError::Conflict) => continue,
+            Err(SyncError::Http(ureq::Error::StatusCode(404 | 409))) if optimistic.is_some() => continue,
             Err(e) => return Err(e),
         }
     }
@@ -1067,6 +1183,8 @@ fn exchange_inner(
 
 #[cfg(test)]
 mod feature_tests;
+#[cfg(test)]
+mod hosted_tests;
 #[cfg(test)]
 mod mock_dav;
 

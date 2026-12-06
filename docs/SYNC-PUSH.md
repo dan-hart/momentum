@@ -19,8 +19,13 @@ Info/Warn/Error diagnostics remain available; the selected WebSocket dependency 
 not format frames at those levels. This ceiling also removes unrelated dependency
 Debug/Trace output, an intentional privacy tradeoff.
 
-Hints coalesce into one atomic flag. Frames are limited to 16 KiB; connection and
-authentication phases have bounded deadlines, retries back off, and unsupported
+Hints coalesce into one atomic flag. A newly latched hint can wake the active
+native coordinator immediately. Wakeups from a burst are rate-limited, and
+the existing foreground timer drains any hint still queued. Native admission
+checks apply again before the coordinator starts a WebDAV exchange. Frames
+are read as soon as data arrives. An idle read times out after 250 ms so
+the worker can recheck the activity lease. Frames are limited to 16 KiB.
+Connection and authentication phases have bounded deadlines. Retries back off and unsupported
 capabilities are cached briefly. Provider/configuration changes and native lifecycle
 invalidation close the socket. An abandoned listener expires after a 180-second
 activity lease, including when a peer trickles incomplete frames. The session owner
@@ -34,9 +39,12 @@ backoff, cancellation, configuration changes, lease expiry and the logging ceili
 Actual server support, device background wakes and native scheduling remain separate
 acceptance checks.
 
-The optional durable legacy baseline binds only nonsecret transport configuration,
+The optional legacy baseline cache binds only nonsecret transport configuration,
 the exact encoded payload digest, server revision and strong ETag. It never stores
-a password-derived fast fingerprint. Loading an encrypted payload still uses its
-existing authenticated encryption and strong password KDF; conditional validation
-still authenticates to the server with the current HTTP credentials. Process-local
-cache reuse additionally requires exact current credentials and encryption settings.
+a password-derived fast fingerprint. The conditional GET authenticates with the
+current HTTP credentials. An unchanged reply still requires authenticating the
+saved encrypted payload with the current encryption password and strong KDF
+before reuse. A changed reply decrypts the new payload directly. Process-local
+cache reuse requires exact current credentials and encryption settings. An
+interrupted cache write or a cache from a different revision falls back to
+authoritative WebDAV. Task and sync status durability use the store transaction.
