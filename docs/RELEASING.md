@@ -178,7 +178,12 @@ The `Momentum` scheme in `MomentumTestFlight.xcodeproj` builds the beta.
 The direct-download and Homebrew scheme remains in `Momentum.xcodeproj`.
 
 For a local fallback upload, archive the beta scheme with automatic signing,
-then use the App Store Connect internal-only export. Run
+then use the App Store Connect internal-only export. If Xcode reports
+`No Accounts` or a missing Mac Installer Distribution identity, use the
+configured App Store Connect team key with cloud-managed signing access.
+Pass `-allowProvisioningUpdates`, `-authenticationKeyPath`,
+`-authenticationKeyID`, and `-authenticationKeyIssuerID` to the export, as
+the hosted script does. Use the existing protected key file. Run
 `macos/scripts/check-testflight-archive.py` with the app path, version, and
 build number before exporting. It catches the duplicate Resources plist that
 Apple rejected during the first Mac upload. Build and export with umask 022

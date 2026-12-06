@@ -18,6 +18,28 @@
 - Browser launch, screen-reader checks across all clients and large-text
   interaction outside Android remain pending. See [editing tasks](MVP.md#23-editing-tasks).
 
+## 2026-12-06 Momentum 0.5.0 release and TestFlight (F-083)
+
+- Tagged `331a1f5` as `v0.5.0` on `task/0.5.0`. The public release includes
+  the signed, notarized universal Mac app, both Linux Flatpak and CLI
+  architectures, and unsigned Android APK and bundle. The Mac update feed,
+  Homebrew tap, and signed hosted Flatpak refs passed release readback.
+  [Public release](https://github.com/dan-hart/momentum/releases/tag/v0.5.0)
+  · [Release workflow](https://github.com/dan-hart/momentum/actions/runs/47698075432)
+- iOS 0.5.0 (503) and macOS 0.5.0 (504) reached Internal Testers. Apple
+  reported the exact Mac build as `VALID` and `IN_BETA_TESTING`. The
+  universal Mac archive, installer signature, and payload permissions
+  passed verification. Pass the configured App Store Connect team key to
+  Xcode export for cloud-managed signing. The hosted Mac TestFlight job
+  still needs its environment credentials. Install and launch through
+  macOS TestFlight remain unverified for build 504.
+- The 10× target was met for controlled automatic sync after an isolated
+  edit. An iOS simulator real-server fixture that started exchanges
+  directly measured about 609 ms before and 428 ms after. A live phone
+  delay still needs an authenticated WebDAV or push-delivery trace.
+  Read-only production checks found a responding push endpoint and
+  intermittent disk latency. No server settings changed.
+
 ## 2026-12-06 Sync improvements on the 0.5.0 release branch
 
 - Ported the four native client changes and shared sync changes onto
