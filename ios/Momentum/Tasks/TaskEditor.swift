@@ -137,6 +137,10 @@ struct TaskEditor: SwiftUI.View {
             if !editable {
                 Section { Text(String(localized: "This task is archived or no longer available.")) }
             }
+            if let detail {
+                TaskLinkSection(title: detail.title, notes: detail.notes)
+                    .disabled(busy)
+            }
             Group {
                 Section {
                     TextField(String(localized: "Title"), text: $form.title, axis: .vertical)

@@ -1432,6 +1432,55 @@ fn task_project_picker_displays_the_selected_model_item_and_saves_its_identity()
 }
 
 #[test]
+fn task_editor_puts_each_saved_link_before_the_title_field() {
+    on_gtk(|| {
+        let (win, _dir) = empty_window();
+        let title = "Read https://example.org/title";
+        win.add_task_with_notes(
+            title,
+            Some("https://example.org/notes?one=1&two=2 https://example.org/other"),
+            None,
+        );
+        let id = id_of(&win, title);
+        win.present();
+        win.open_task(&id);
+        pump();
+        let dialog = win.visible_dialog().expect("task editor");
+        let widgets = descendants(dialog.upcast_ref());
+        let title_index = widgets
+            .iter()
+            .position(|widget| {
+                widget
+                    .downcast_ref::<adw::EntryRow>()
+                    .is_some_and(|row| row.title() == "Title")
+            })
+            .expect("title field");
+        let links: Vec<_> = widgets
+            .iter()
+            .enumerate()
+            .filter_map(|(index, widget)| widget.downcast_ref::<gtk::LinkButton>().map(|button| (index, button)))
+            .collect();
+        assert_eq!(
+            links
+                .iter()
+                .map(|(_, button)| button.uri().to_string())
+                .collect::<Vec<_>>(),
+            [
+                "https://example.org/title",
+                "https://example.org/notes?one=1&two=2",
+                "https://example.org/other",
+            ]
+        );
+        assert!(
+            links
+                .iter()
+                .all(|(index, button)| *index < title_index && button.is_mapped())
+        );
+        win.close();
+    });
+}
+
+#[test]
 fn copying_notes_shows_feedback_inside_the_open_editor_and_copies_complete_text() {
     on_gtk(|| {
         let (win, _dir) = empty_window();

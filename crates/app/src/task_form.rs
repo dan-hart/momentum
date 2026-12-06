@@ -5,8 +5,8 @@
 //! or saving the task, ensuring new tags).
 use adw::prelude::*;
 use gettextrs::gettext;
-use gtk::glib;
-use momentum_core::{ClockTime, TaskDetail, TaskDraft};
+use gtk::{gio, glib};
+use momentum_core::{ClockTime, TaskDetail, TaskDraft, TaskLinkSource};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -343,6 +343,66 @@ impl TaskForm {
                 .build(),
         );
 
+        if let Some(task) = task {
+            let links = momentum_core::task_links(task.title.clone(), task.notes.clone());
+            if !links.is_empty() {
+                let link_group = adw::PreferencesGroup::new();
+                let buttons = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                for link in links {
+                    let title = match link.source {
+                        TaskLinkSource::Title => gettext("Open link in title"),
+                        TaskLinkSource::Notes => gettext("Open link in notes"),
+                    };
+                    let content = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                    content.append(&gtk::Image::from_icon_name("web-browser-symbolic"));
+                    let labels = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                    let caption = gtk::Label::builder().label(&title).xalign(0.0).wrap(true).build();
+                    let destination = gtk::Label::builder()
+                        .label(&link.url)
+                        .xalign(0.0)
+                        .ellipsize(gtk::pango::EllipsizeMode::Middle)
+                        .css_classes(["dim-label", "caption"])
+                        .build();
+                    labels.append(&caption);
+                    labels.append(&destination);
+                    content.append(&labels);
+                    let button = gtk::LinkButton::builder()
+                        .uri(&link.url)
+                        .child(&content)
+                        .height_request(48)
+                        .tooltip_text(&link.url)
+                        .build();
+                    button.update_property(&[
+                        gtk::accessible::Property::Label(&title),
+                        gtk::accessible::Property::Description(&link.url),
+                    ]);
+                    button.connect_activate_link(|button| {
+                        gtk::UriLauncher::new(&button.uri()).launch(
+                            button.root().and_downcast::<gtk::Window>().as_ref(),
+                            gio::Cancellable::NONE,
+                            glib::clone!(
+                                #[weak]
+                                button,
+                                move |result| {
+                                    if result.is_err() {
+                                        let alert = adw::AlertDialog::builder()
+                                            .heading(gettext("Could not open link"))
+                                            .build();
+                                        alert.add_response("close", &gettext("Close"));
+                                        alert.set_close_response("close");
+                                        alert.present(Some(&button));
+                                    }
+                                }
+                            ),
+                        );
+                        glib::Propagation::Stop
+                    });
+                    buttons.append(&button);
+                }
+                link_group.add(&buttons);
+                page.add(&link_group);
+            }
+        }
         page.add(&group);
         page.add(&tags_group);
         page.add(&notes_group);

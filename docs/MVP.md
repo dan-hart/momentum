@@ -79,6 +79,11 @@ Done rows are dimmed.
   when it closes. The Notes group has a copy button in its header that puts the whole
   note text on the clipboard; the editor is sized for paragraphs. Rows with notes show a
   document badge on the right whose tooltip is the first line of the note. It adds an "Add subtask" field (top-level tasks only) and a Delete button.
+- Saved HTTP and HTTPS links appear above the editable fields on Linux, macOS, iOS
+  and Android. Each button shows whether the link came from the title or notes and
+  displays the destination. Buttons stack in reading order, with title links first.
+  Repeated destinations share a button. Select a button to open the link through the
+  system, or save and reopen the task to see links added during editing.
 - Done/undone via the checkbox, Ctrl+D on the focused row, or the context menu. Marking
   done sets `doneOn`; undone clears it.
 - Subtasks live under their parent, inherit its project, and move with it.

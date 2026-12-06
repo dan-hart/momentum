@@ -20,6 +20,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 log = "0.4"
+url = "2.5.8"
 momentum-model = { path = "../momentum-model" }
 momentum-oplog = { path = "../momentum-oplog" }
 momentum-store = { path = "../momentum-store" }

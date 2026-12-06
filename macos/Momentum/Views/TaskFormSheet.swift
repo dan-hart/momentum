@@ -58,6 +58,9 @@ struct TaskFormSheet: SwiftUI.View {
                         Button(String(localized: "Retry Save")) { save() }
                     }
                 }
+                if let detail {
+                    TaskLinkSection(title: detail.title, notes: detail.notes)
+                }
                 Section {
                     TextField(String(localized: "Title"), text: $form.title, axis: .vertical)
                         .appFont(.title2, area: .content)

@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +76,12 @@ internal data class NotesCopyActions(
     val scope = rememberCoroutineScope()
     val clipboardNotes = stringResource(R.string.notes)
     val copiedNotes = stringResource(R.string.notes_copied)
+    val openLinkFailure = stringResource(R.string.open_link_failed)
+    val uriHandler = LocalUriHandler.current
+    val savedDetail = detail?.takeIf { it.id == draft.id }
+    val links = remember(savedDetail?.title, savedDetail?.notes) {
+        savedDetail?.let { taskLinks(it.title, it.notes) }.orEmpty()
+    }
     val subtaskLabel = stringResource(R.string.subtask)
     val containerWidth = LocalWindowInfo.current.containerSize.width
     val expanded = with(LocalDensity.current) { containerWidth.toDp() >= 600.dp }
@@ -121,6 +129,34 @@ internal data class NotesCopyActions(
                     if(state.editorUnavailable) { Text(stringResource(R.string.task_unavailable), color = MaterialTheme.colorScheme.error); OutlinedButton(vm::saveAsNew, enabled = !state.busy) { Text(stringResource(R.string.copy_draft_new)) } }
                     else if(state.error != null) Text(stringResource(R.string.save_failed), color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+                    if (links.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (link in links) {
+                                OutlinedButton(
+                                    onClick = {
+                                        try {
+                                            uriHandler.openUri(link.url)
+                                        } catch (_: IllegalArgumentException) {
+                                            scope.launch { copyFeedback.showSnackbar(openLinkFailure) }
+                                        }
+                                    },
+                                    enabled = !state.busy,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(when (link.source) {
+                                            TaskLinkSource.TITLE -> R.string.open_link_in_title
+                                            TaskLinkSource.NOTES -> R.string.open_link_in_notes
+                                        }))
+                                        Text(link.url, style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(enabled = !state.busy, value = draft.title, onValueChange = { change(draft.copy(title = it)) }, label = { Text(stringResource(R.string.title)) },
                         modifier = Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, textStyle = taskTypography().bodyLarge,
                         isError = state.editorError && draft.title.isBlank())

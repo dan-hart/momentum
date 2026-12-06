@@ -1,5 +1,23 @@
 # Momentum progress and handoff
 
+## 2026-12-06 Task detail links (F-088)
+
+- Local changes in `task/0.5.0` based on `331a1f5`. Linux, macOS, iOS and
+  Android show a stack of native buttons above the editable fields for the
+  distinct HTTP and HTTPS links in the saved title and notes. The source and
+  destination identify each button. A tap hands the URL to the system.
+- `cargo test --workspace --exclude momentum --locked` passed 526 tests with
+  15 skips, including the shared extraction regressions and CLI coverage.
+  `cargo check -p momentum --tests --locked` compiled the GTK editor and its
+  regression test on macOS. Native Linux execution remains pending.
+- Android debug assembly and JVM tests passed. The API 37 emulator tapped all
+  three buttons and verified their URLs with an intercepted system handler at
+  150% text size and a 900 × 1800 viewport. The macOS debug and iOS Simulator
+  debug app builds passed with regenerated UniFFI bindings. All 281 MomentumKit
+  Swift package tests passed.
+- Browser launch, screen-reader checks across all clients and large-text
+  interaction outside Android remain pending. See [editing tasks](MVP.md#23-editing-tasks).
+
 ## 2026-12-06 Sync improvements on the 0.5.0 release branch
 
 - Ported the four native client changes and shared sync changes onto

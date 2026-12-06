@@ -5167,3 +5167,15 @@ msgstr "Schnellere Synchronisierung, geprüfte Backups, Diagramme für erledigte
 #: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
 msgid "Review completed work in the optional Accomplishments charts."
 msgstr "Erledigte Aufgaben in den optionalen Diagrammen anzeigen."
+
+#: crates/app/src/task_form.rs
+msgid "Open link in title"
+msgstr "Link im Titel öffnen"
+
+#: crates/app/src/task_form.rs
+msgid "Open link in notes"
+msgstr "Link in den Notizen öffnen"
+
+#: crates/app/src/task_form.rs
+msgid "Could not open link"
+msgstr "Link konnte nicht geöffnet werden"
