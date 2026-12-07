@@ -100,6 +100,10 @@ is Planned or Blocked, never Not applicable merely to hide a gap.
 
 ## Native quality and accessibility
 
+- Before changing UI, read [DESIGN.md](DESIGN.md) and the guidance for each affected
+  platform. Reuse the platform's existing components and theme. Update the guide in
+  the same change when introducing or revising a shared pattern or a platform-specific
+  design decision.
 - Design for each platform's conventions: system appearance/accent, typography,
   navigation, menus, keyboard behavior, touch/pointer interactions, and adaptive layouts.
 - Accessibility is part of every feature: semantic labels and roles, logical focus,
