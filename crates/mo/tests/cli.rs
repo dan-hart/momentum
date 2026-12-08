@@ -1194,6 +1194,13 @@ fn crud_help_explains_each_resource_and_operation() {
             assert!(help.contains(&format!("mo {resource} {command}")));
         }
     }
+    let task_help = mo.ok(&["task", "--help"]);
+    assert!(task_help.contains("--repeat-every-days 15"));
+    let create_help = mo.ok(&["task", "create", "--help"]);
+    assert!(create_help.contains("Requires --due"));
+    assert!(create_help.contains("conflicts with --at and --remind-before"));
+    let show_help = mo.ok(&["task", "show", "--help"]);
+    assert!(show_help.contains("repeat schedule"));
     assert!(!mo.dir.path().join("state.json").exists());
 }
 

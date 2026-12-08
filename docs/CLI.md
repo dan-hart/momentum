@@ -98,7 +98,7 @@ one phrase. Text listings show a usable ID prefix, while JSON returns the full I
 
 | Command | Behavior and example |
 |---|---|
-| `task` | Create, list, show, update and delete top-level tasks. See [Tasks and subtasks](#tasks-and-subtasks). |
+| `task` | Create, list, show, update and delete top-level tasks. Supports [date-only recurring tasks](#recurring-tasks). See [Tasks and subtasks](#tasks-and-subtasks). |
 | `subtask` | Create, list, show, update and delete subtasks. See [Tasks and subtasks](#tasks-and-subtasks). |
 | `project` | Create, list, show, rename, recolor and delete projects. See [Projects and tags](#projects-and-tags). |
 | `tag` | Create, list, show, rename, recolor and delete tags. See [Projects and tags](#projects-and-tags). |
@@ -162,23 +162,6 @@ mo project delete Studio --yes
 mo tag delete review
 ```
 
-To create a date-only recurring task, specify the first due date and a
-positive interval in calendar days.
-
-```sh
-mo task create "Review access" --project Studio --tag review \
-  --due 2030-03-01 --repeat-every-days 15
-mo task show "Review access" --json
-```
-
-The first task and its native repeat schedule save together. Later occurrences
-inherit the task title, project, tags, estimate, and notes from the schedule.
-The JSON creation and detail replies include a `repeat` summary with the cycle,
-interval, start date, and pause state. Use the native Repeat editor to change the
-schedule. `--at` and `--remind-before` apply to timed tasks and are incompatible
-with this date-only recurrence option. If an older desktop app owns the profile,
-update or quit it before using the new command.
-
 Updates preserve fields you leave out. Each command applies its changes
 together or leaves the profile unchanged. Use `--tag TAG` and
 `--remove-tag TAG` more than once to edit membership. Tags must already exist.
@@ -200,6 +183,39 @@ Archived tasks and subtasks are read-only. A running app can archive a task
 when you complete it through the CLI if auto-archive is enabled. Task
 and subtask deletion happens immediately. Deleting a parent also deletes its
 subtasks.
+
+### Recurring tasks
+
+Use `mo task create` with `--due YYYY-MM-DD` for the first occurrence and
+`--repeat-every-days N` for a positive interval in calendar days. In this
+example, Studio and review are an existing project and tag.
+
+```sh
+mo task create "Review access" --project Studio --tag review \
+  --due 2030-03-01 --repeat-every-days 15 --json
+# Replace TASK_ID with item.id from the create response.
+mo task show TASK_ID --json
+```
+
+The first task and its native repeat schedule save together. Later occurrences
+inherit the title, project, tags, estimate, and notes from the schedule.
+Check `item.dueDay` for the first due date and the top-level `repeat` object for
+the saved schedule. The example should return:
+
+```json
+{
+  "cycle": "DAILY",
+  "every": 15,
+  "startDate": "2030-03-01",
+  "paused": false
+}
+```
+
+The native Repeat editor can change, pause, or stop the schedule. Use
+`--at` and `--remind-before` for one-time tasks with a timed reminder.
+Date-only recurrence is incompatible with those options. If an older desktop
+app rejects the command while it owns the profile, update or quit that app
+before retrying.
 
 ### Projects and tags
 

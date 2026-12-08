@@ -19,7 +19,7 @@ pub(crate) enum TaskCommand {
         /// Existing project name or ID (default Inbox)
         #[arg(long)]
         project: Option<String>,
-        /// Repeat every N calendar days, starting on --due
+        /// Repeat every N calendar days (N > 0). Requires --due and conflicts with --at and --remind-before
         #[arg(long, value_name = "DAYS", requires = "due", conflicts_with_all = ["at", "remind_before"])]
         repeat_every_days: Option<NonZeroU32>,
         #[command(flatten)]
@@ -43,7 +43,7 @@ pub(crate) enum TaskCommand {
         #[arg(long)]
         open: bool,
     },
-    /// Show a task, including archived tasks
+    /// Show a current or archived task and its repeat schedule, if present
     #[command(after_help = "Examples\n  mo task show 'Draft outline'\n  mo task show 01a0835a --json")]
     Show {
         #[command(flatten)]

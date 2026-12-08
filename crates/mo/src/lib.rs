@@ -149,7 +149,7 @@ enum Cmd {
     },
     /// Create, list, show, update or delete top-level tasks
     #[command(
-        after_help = "Examples\n  mo task create 'Draft outline' --due 2030-03-01\n  mo task update 'Draft outline' --done"
+        after_help = "Examples\n  mo task create 'Draft outline' --due 2030-03-01\n  mo task create 'Review access' --due 2030-03-01 --repeat-every-days 15\n  mo task update 'Draft outline' --done"
     )]
     Task {
         #[command(subcommand)]
