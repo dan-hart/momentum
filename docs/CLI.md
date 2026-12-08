@@ -162,6 +162,23 @@ mo project delete Studio --yes
 mo tag delete review
 ```
 
+To create a date-only recurring task, specify the first due date and a
+positive interval in calendar days.
+
+```sh
+mo task create "Review access" --project Studio --tag review \
+  --due 2030-03-01 --repeat-every-days 15
+mo task show "Review access" --json
+```
+
+The first task and its native repeat schedule save together. Later occurrences
+inherit the task title, project, tags, estimate, and notes from the schedule.
+The JSON creation and detail replies include a `repeat` summary with the cycle,
+interval, start date, and pause state. Use the native Repeat editor to change the
+schedule. `--at` and `--remind-before` apply to timed tasks and are incompatible
+with this date-only recurrence option. If an older desktop app owns the profile,
+update or quit it before using the new command.
+
 Updates preserve fields you leave out. Each command applies its changes
 together or leaves the profile unchanged. Use `--tag TAG` and
 `--remove-tag TAG` more than once to edit membership. Tags must already exist.

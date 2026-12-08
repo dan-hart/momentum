@@ -5,13 +5,13 @@ use clap::{Args, Subcommand};
 use momentum_core::crud::{Organization, OrganizationRequest, Request, Status, TaskFields};
 use momentum_core::ipc;
 use serde_json::Value;
-use std::{io::Write, path::Path};
+use std::{io::Write, num::NonZeroU32, path::Path};
 
 #[derive(Subcommand)]
 pub(crate) enum TaskCommand {
     /// Create a top-level task
     #[command(
-        after_help = "Examples\n  mo task create 'Draft outline' --project Studio --tag review\n  mo task create 'Review contract' --due 2030-03-01 --at 14:30 --remind-before 15"
+        after_help = "Examples\n  mo task create 'Draft outline' --project Studio --tag review\n  mo task create 'Review contract' --due 2030-03-01 --at 14:30 --remind-before 15\n  mo task create 'Review access' --due 2030-03-01 --repeat-every-days 15"
     )]
     Create {
         /// Title of the new task
@@ -19,6 +19,9 @@ pub(crate) enum TaskCommand {
         /// Existing project name or ID (default Inbox)
         #[arg(long)]
         project: Option<String>,
+        /// Repeat every N calendar days, starting on --due
+        #[arg(long, value_name = "DAYS", requires = "due", conflicts_with_all = ["at", "remind_before"])]
+        repeat_every_days: Option<NonZeroU32>,
         #[command(flatten)]
         fields: EditableFields,
     },
@@ -216,14 +219,25 @@ impl From<UpdateFields> for TaskFields {
 impl From<TaskCommand> for Request {
     fn from(command: TaskCommand) -> Self {
         match command {
-            TaskCommand::Create { title, project, fields } => Self::CreateTask {
+            TaskCommand::Create {
                 title,
-                parent: None,
-                fields: TaskFields {
+                project,
+                repeat_every_days,
+                fields,
+            } => {
+                let fields = TaskFields {
                     project,
                     ..fields.into()
-                },
-            },
+                };
+                match repeat_every_days {
+                    Some(every) => Self::CreateDailyRepeat { title, fields, every },
+                    None => Self::CreateTask {
+                        title,
+                        parent: None,
+                        fields,
+                    },
+                }
+            }
             TaskCommand::List {
                 project,
                 tag,
@@ -461,7 +475,20 @@ pub(crate) fn run(request: Request, dir: &Path, json: bool, out: &mut dyn Write)
             write!(out, "{label} ").and_then(|_| print_item(out, &reply.item))
         }
     };
-    result.map_err(|error| error.to_string())
+    result.map_err(|error| error.to_string())?;
+    if let Some(repeat) = reply.repeat {
+        let cycle = match repeat.cycle.as_str() {
+            "DAILY" => "day(s)",
+            "WEEKLY" => "week(s)",
+            "MONTHLY" => "month(s)",
+            "YEARLY" => "year(s)",
+            _ => "cycle(s)",
+        };
+        let paused = if repeat.paused { " (paused)" } else { "" };
+        let start = repeat.start_date.map_or_else(String::new, |day| format!(" from {day}"));
+        writeln!(out, "Repeat: every {} {cycle}{start}{paused}", repeat.every).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 fn print_item(out: &mut dyn Write, item: &Value) -> std::io::Result<()> {

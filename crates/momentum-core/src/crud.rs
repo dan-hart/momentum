@@ -4,13 +4,14 @@
 //! Structured CLI requests executed by the engine that owns the profile.
 use crate::{engine::Inner, listing, text, CoreError, Engine};
 use momentum_model::{
-    day_of_ms, day_str, days_from_civil, local_ms, parse_day, today_str, Project, Tag, Task, INBOX_PROJECT_ID,
-    TODAY_TAG_ID,
+    day_of_ms, day_str, days_from_civil, local_ms, parse_day, today_str, Project, RepeatCfg, Tag, Task,
+    INBOX_PROJECT_ID, TODAY_TAG_ID,
 };
 use momentum_oplog::Action;
 use momentum_store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use std::num::NonZeroU32;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "operation")]
@@ -30,6 +31,13 @@ pub enum Request {
         title: String,
         parent: Option<String>,
         fields: TaskFields,
+    },
+    // A separate operation makes an older running desktop reject the request
+    // instead of ignoring an unfamiliar field and creating a one-off task.
+    CreateDailyRepeat {
+        title: String,
+        fields: TaskFields,
+        every: NonZeroU32,
     },
     UpdateTask {
         selector: String,
@@ -110,6 +118,17 @@ pub enum Status {
 pub struct Response {
     pub status: Status,
     pub item: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<RepeatSchedule>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepeatSchedule {
+    pub cycle: String,
+    pub every: u32,
+    pub start_date: Option<String>,
+    pub paused: bool,
 }
 
 impl Response {
@@ -117,7 +136,22 @@ impl Response {
         Self {
             status,
             item: json!(item),
+            repeat: None,
         }
+    }
+
+    fn with_repeat(mut self, store: &Store, task: &Task) -> Self {
+        self.repeat = task
+            .repeat_cfg_id
+            .as_ref()
+            .and_then(|id| store.state.task_repeat_cfg.entities.get(id))
+            .map(|cfg| RepeatSchedule {
+                cycle: cfg.repeat_cycle.clone(),
+                every: cfg.repeat_every,
+                start_date: cfg.start_date.clone(),
+                paused: cfg.is_paused,
+            });
+        self
     }
 
     pub(crate) fn changed(&self) -> bool {
@@ -138,7 +172,7 @@ impl Engine {
             Request::ShowTask { selector, subtask } => {
                 let owner = self.lock();
                 let task = select_task(&owner.store, &selector, subtask, true)?;
-                Ok(Response::new(Status::Shown, task))
+                Ok(Response::new(Status::Shown, &task).with_repeat(&owner.store, &task))
             }
             Request::Organization {
                 kind,
@@ -500,53 +534,8 @@ fn unique_tag_title(store: &Store, title: &str, except: Option<&str>) -> Result<
 fn mutate(owner: &mut Inner, request: Request) -> Result<Response, CoreError> {
     match request {
         Request::Organization { kind, command } => organization_mutation(owner, kind, command),
-        Request::CreateTask {
-            title,
-            parent,
-            mut fields,
-        } => {
-            let title = nonempty_title(&title)?;
-            let parent = parent
-                .as_deref()
-                .map(|name| select_task(&owner.store, name, false, false))
-                .transpose()?;
-            let project = match parent.as_ref() {
-                Some(task) => task.project_id.clone(),
-                None => match fields.project.take() {
-                    Some(project) => {
-                        let id = select_organization(&owner.store, Organization::Project, &project)?;
-                        if owner.store.state.project.entities[&id].is_archived {
-                            return Err(invalid("cannot create a task in an archived project"));
-                        }
-                        id
-                    }
-                    None => INBOX_PROJECT_ID.into(),
-                },
-            };
-            if fields.project.is_some() {
-                return Err(invalid("a subtask inherits its parent's project"));
-            }
-            let task = Task::new(title, &project);
-            let id = task.id.clone();
-            let changes = task_changes(&owner.store, &task, &fields)?;
-            // Create the complete task in one action. In particular, its tag
-            // ordering must follow AddTask semantics, just like a native draft.
-            let mut value = json!(task);
-            value.as_object_mut().expect("Task is an object").extend(changes);
-            let task = serde_json::from_value(value).map_err(|error| invalid(error.to_string()))?;
-            if let Some(parent) = parent {
-                owner.dispatch(Action::AddSubTask {
-                    task,
-                    parent_id: parent.id,
-                });
-            } else {
-                owner.dispatch(Action::AddTask { task, bottom: true });
-            }
-            Ok(Response::new(
-                Status::Created,
-                task_summary(&owner.task(&id).expect("just inserted")),
-            ))
-        }
+        Request::CreateTask { title, parent, fields } => create_task(owner, title, parent, fields, None),
+        Request::CreateDailyRepeat { title, fields, every } => create_task(owner, title, None, fields, Some(every)),
         Request::UpdateTask {
             selector,
             subtask,
@@ -568,6 +557,78 @@ fn mutate(owner: &mut Inner, request: Request) -> Result<Response, CoreError> {
         }
         _ => unreachable!("reads are handled by the engine before staging"),
     }
+}
+
+fn create_task(
+    owner: &mut Inner,
+    title: String,
+    parent: Option<String>,
+    mut fields: TaskFields,
+    every: Option<NonZeroU32>,
+) -> Result<Response, CoreError> {
+    let title = nonempty_title(&title)?;
+    let parent = parent
+        .as_deref()
+        .map(|name| select_task(&owner.store, name, false, false))
+        .transpose()?;
+    let project = match parent.as_ref() {
+        Some(task) => task.project_id.clone(),
+        None => match fields.project.take() {
+            Some(project) => {
+                let id = select_organization(&owner.store, Organization::Project, &project)?;
+                if owner.store.state.project.entities[&id].is_archived {
+                    return Err(invalid("cannot create a task in an archived project"));
+                }
+                id
+            }
+            None => INBOX_PROJECT_ID.into(),
+        },
+    };
+    if fields.project.is_some() {
+        return Err(invalid("a subtask inherits its parent's project"));
+    }
+    let task = Task::new(title, &project);
+    let id = task.id.clone();
+    let changes = task_changes(&owner.store, &task, &fields)?;
+    // Create the complete task in one action. In particular, its tag
+    // ordering must follow AddTask semantics, just like a native draft.
+    let mut value = json!(task);
+    value.as_object_mut().expect("Task is an object").extend(changes);
+    let task = serde_json::from_value(value).map_err(|error| invalid(error.to_string()))?;
+    let repeat = every.map(|every| daily_repeat(&task, &fields, every)).transpose()?;
+    if let Some(parent) = parent {
+        owner.dispatch(Action::AddSubTask {
+            task,
+            parent_id: parent.id,
+        });
+    } else {
+        owner.dispatch(Action::AddTask { task, bottom: true });
+    }
+    if let Some(cfg) = repeat {
+        owner.dispatch(Action::AddRepeatCfg {
+            task_id: id.clone(),
+            cfg,
+        });
+    }
+    let task = owner.task(&id).expect("just inserted");
+    Ok(Response::new(Status::Created, task_summary(&task)).with_repeat(&owner.store, &task))
+}
+
+fn daily_repeat(task: &Task, fields: &TaskFields, every: NonZeroU32) -> Result<RepeatCfg, CoreError> {
+    if fields.at.is_some() || fields.remind_before.is_some() {
+        return Err(invalid("a daily repeat requires a date without a time or notification"));
+    }
+    let day = task
+        .due_day
+        .clone()
+        .ok_or_else(|| invalid("a daily repeat needs --due"))?;
+    let mut cfg = RepeatCfg::for_task(task);
+    cfg.repeat_cycle = "DAILY".into();
+    cfg.repeat_every = every.get();
+    // The saved task is already the first occurrence, even when its due date
+    // is in the future. Native clients should only generate subsequent dates.
+    cfg.last_task_creation_day = Some(day);
+    Ok(cfg)
 }
 
 fn task_changes(store: &Store, task: &Task, fields: &TaskFields) -> Result<Map<String, Value>, CoreError> {

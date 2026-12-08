@@ -1,5 +1,21 @@
 # Momentum progress and handoff
 
+## 2026-12-08 CLI daily recurrence (F-089)
+
+- `mo task create --due YYYY-MM-DD --repeat-every-days N` on `task/0.5.0`
+  creates a date-only recurring task in one checked save. The first task
+  occupies the start date and subsequent dates use the existing shared repeat
+  configuration. The feature extends F-008 and F-030 without changing the
+  stored or synced format.
+- The macOS Rust workspace suite passed 529 tests with 15 existing skips. The
+  Linux ARM64 CLI suite passed 61 tests with one existing skip. Both ran
+  standalone and live-owner CLI tests in disposable profiles, including the
+  linked schedule readback and the first two dates of a 15-day cadence.
+- The macOS debug app and iOS Simulator debug app built with regenerated
+  UniFFI bindings. Android debug assembly and 123 JVM tests passed. iOS and
+  Android reuse the native repeat editor and the existing schedule format.
+  These checks did not exercise device-to-device sync or mobile interaction.
+
 ## 2026-12-06 Task detail links (F-088)
 
 - Local changes in `task/0.5.0` based on `331a1f5`. Linux, macOS, iOS and

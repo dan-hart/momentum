@@ -1411,3 +1411,88 @@ fn crud_live_mutations_do_not_echo_large_imported_data() {
     assert_eq!(engine.task_title(id).as_deref(), Some("Renamed"));
     engine.stop_cli_server();
 }
+
+fn create_daily_repeat(mo: &Mo) -> String {
+    let project = mo.json(&["project", "create", "Studio"]);
+    let tag = mo.json(&["tag", "create", "review"]);
+    let result = mo.json(&[
+        "task",
+        "create",
+        "Review access",
+        "--project",
+        "Studio",
+        "--tag",
+        "review",
+        "--due",
+        "2037-01-05",
+        "--repeat-every-days",
+        "15",
+    ]);
+    assert_eq!(result["status"], "created");
+    let id = result["item"]["id"].as_str().unwrap();
+    let shown = mo.json(&["task", "show", id]);
+    let item = &shown["item"];
+    assert_eq!(item["dueDay"], "2037-01-05");
+    assert_eq!(item["projectId"], project["item"]["id"]);
+    assert_eq!(item["tagIds"], serde_json::json!([tag["item"]["id"]]));
+    assert_eq!(shown["repeat"]["cycle"], "DAILY");
+    assert_eq!(shown["repeat"]["every"], 15);
+    assert_eq!(shown["repeat"]["startDate"], "2037-01-05");
+    assert_eq!(shown["repeat"]["paused"], false);
+
+    let store = momentum_store::Store::load(mo.dir.path().into());
+    let cfg_id = item["repeatCfgId"].as_str().unwrap();
+    let cfg = &store.state.task_repeat_cfg.entities[cfg_id];
+    assert_eq!(
+        cfg.newest_due_day("2037-01-05"),
+        None,
+        "first occurrence already exists"
+    );
+    assert_eq!(cfg.newest_due_day("2037-01-19"), None);
+    assert_eq!(cfg.newest_due_day("2037-01-20").as_deref(), Some("2037-01-20"));
+    let next = cfg.task_for_day("2037-01-20", momentum_model::INBOX_PROJECT_ID, 0);
+    assert_eq!(next.title, "Review access");
+    assert_eq!(next.project_id, project["item"]["id"].as_str().unwrap());
+    assert_eq!(next.tag_ids, [tag["item"]["id"].as_str().unwrap()]);
+    id.into()
+}
+
+#[test]
+fn daily_repeat_standalone() {
+    create_daily_repeat(&Mo::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn daily_repeat_live_owner() {
+    use std::sync::Arc;
+    let mo = Mo::new();
+    let engine = momentum_core::Engine::open(mo.dir.path().to_string_lossy().into_owned());
+    engine.clone().serve_cli(Arc::new(CrudTestDelegate)).unwrap();
+    let id = create_daily_repeat(&mo);
+    let draft = engine.repeat_draft(id).expect("native repeat draft");
+    assert!(draft.existing);
+    assert_eq!(draft.cycle, momentum_core::RepeatCycle::Daily);
+    assert_eq!(draft.every, 15);
+    assert_eq!(draft.start_date.as_deref(), Some("2037-01-05"));
+    engine.stop_cli_server();
+}
+
+#[test]
+fn daily_repeat_rejects_invalid_options_without_creating_a_task() {
+    let mo = Mo::new();
+    for (options, error) in [
+        (&["--repeat-every-days", "15"][..], "--due"),
+        (&["--repeat-every-days", "0", "--due", "2037-01-05"][..], "non-zero"),
+        (&["--repeat-every-days", "15", "--due", "2037-02-30"][..], "valid date"),
+        (
+            &["--repeat-every-days", "15", "--due", "2037-01-05", "--at", "09:00"][..],
+            "cannot be used",
+        ),
+    ] {
+        let args = [["task", "create", "Bad repeat"].as_slice(), options].concat();
+        let (ok, output) = mo.run(&args);
+        assert!(!ok && output.contains(error), "{args:?}: {output}");
+    }
+    assert_eq!(mo.json(&["task", "list"]), serde_json::json!([]));
+}
