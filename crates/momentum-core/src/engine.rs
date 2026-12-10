@@ -2481,10 +2481,10 @@ impl Engine {
     /// Another process (`mo` without a running app, a second instance) wrote the store:
     /// reload it if it differs. Skipped while a sync is running.
     pub fn reload_from_disk(&self) -> bool {
+        let mut g = self.lock();
         if self.syncing.load(Ordering::SeqCst) {
             return false;
         }
-        let mut g = self.lock();
         match g.store.reload_if_changed() {
             Ok(Some(store)) => {
                 g.store = store;
@@ -2805,10 +2805,22 @@ impl Engine {
         }
         let start = std::time::Instant::now();
         let (generation, version, etag, idle, dir) = {
-            let g = self.lock();
-            if self.syncing.swap(true, Ordering::SeqCst) {
+            let mut g = self.lock();
+            if self.syncing.load(Ordering::SeqCst) {
                 return Err(CoreError::Busy);
             }
+            // The file watcher may not have run (or may have skipped an earlier
+            // exchange). Ordinary sync starts from the latest durable task image,
+            // including pending CLI edits. A confirmed server replacement must
+            // not silently change which local image the user approved.
+            if validation_budget.is_some() {
+                if let Some(store) = g.store.reload_if_changed()? {
+                    g.store = store;
+                    g.invalidate();
+                    self.clear_nextcloud_caches();
+                }
+            }
+            self.syncing.store(true, Ordering::SeqCst);
             (
                 g.sync_generation,
                 g.store.meta.last_sync_version,

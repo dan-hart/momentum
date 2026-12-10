@@ -7,6 +7,13 @@ work with the desktop app running or closed, including when you're offline.
 Run `mo --help` to list commands, `mo help add` for a command's options, or
 `mo notes set --help` for help on a nested command.
 
+**macOS TestFlight:** The sandboxed app build does not bundle `mo` or serve its
+command socket. If a separately installed CLI is pointed explicitly at that same
+profile, its task edits go directly to disk. The app observes those task edits,
+and ordinary Nextcloud sync refreshes the durable task image before exchange.
+Run TestFlight sync from the app; its credentials and sync settings are separate
+from the ordinary desktop CLI configuration.
+
 ## Install
 
 | Installation | Command |

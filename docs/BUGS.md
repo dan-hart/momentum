@@ -4483,3 +4483,26 @@ non-app completion scope remain explicitly unverified/limited, not claimed as fi
   verified artifact digests. See the 2026-10-11 PROGRESS handoff.
 - **Remaining:** first hosted tagged workflow; store admission and official-key
   signing/update acceptance remain separate.
+
+## B-215 — Nextcloud sync repeatedly rejects a stale desktop task snapshot
+
+- **Severity/scope:** Sync reliability. Reported on macOS; ordinary Nextcloud exchanges
+  use the same Rust path on Linux, macOS, iOS, and Android.
+- **Reproduction:** Open a disposable profile in one engine, then save another task
+  through a second owner of that profile. Start Nextcloud sync in the first engine
+  without invoking its reload watcher. A loopback test reproduced “Momentum data
+  changed in another process; reload and retry.”
+- **Cause:** Sync assumed the frontend watcher had already loaded the durable change.
+  The macOS TestFlight build disables the command socket, which also turned off its
+  task-file watcher. Standalone CLI saves can therefore be durable but not yet visible
+  to the running app. Missing or skipped watcher events could affect other owners too.
+- **Fix:** Refresh ordinary sync from the durable profile under the engine lock,
+  before reading the pending operations and remote baseline. The stale-write guard
+  still rejects a conflicting commit during a network exchange. A subsequent sync
+  recovers from disk; the confirmed server-copy replacement behavior is unchanged.
+  macOS observes external task changes independently of the command socket and
+  checks for a missed external edit after a failed exchange.
+- **Evidence:** Loopback tests with both a second engine and the actual CLI check task
+  preservation, peer download, no duplicate upload, and retry after a racing edit.
+  A native app-state test covers task observation with the command socket disabled.
+  No live profiles were touched.

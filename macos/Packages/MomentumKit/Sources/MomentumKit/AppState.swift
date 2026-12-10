@@ -228,15 +228,15 @@ public final class AppState {
     public func startServices(serveCLI: Bool = true) {
         setApplicationActive(NSApplication.shared.isActive)
         updateDockBadge()
+        // TestFlight intentionally has no command socket, but a CLI pointed at
+        // the same profile can still leave a durable edit to load.
+        if !isDemo {
+            fileWatcher = FileWatcher(directory: dataDir) { [weak self] in
+                Task { @MainActor in self?.reloadExternalTasks() }
+            }
+        }
         if serveCLI {
             prefs.writeCliConfig(to: dataDir)
-            fileWatcher = FileWatcher(file: dataDir.appendingPathComponent("pending.json")) { [weak self] in
-                Task { @MainActor in
-                    guard let self, !self.isResettingLocalData, !self.isSyncing,
-                          self.engine.reloadFromDisk() else { return }
-                    self.refresh()
-                }
-            }
             try? engine.serveCli(delegate: CliBridge(state: self))
         }
         indexer?.reindex(engine.allTasks())
@@ -640,6 +640,11 @@ public final class AppState {
         refresh()
         indexer?.reindex(engine.allTasks())
         scheduleSync()
+    }
+
+    private func reloadExternalTasks() {
+        guard !isResettingLocalData, !isSyncing, engine.reloadFromDisk() else { return }
+        changed()
     }
 
     /// The engine already applied the socket command. Refresh system integrations too.
@@ -1160,6 +1165,9 @@ public final class AppState {
                     self.toast(Strings.message(.synced(opsUploaded: r.opsUploaded)))
                 }
             case .failure(let e):
+                // A file event skipped during the exchange might not fire
+                // again. Refresh any durable edit without hiding the failure.
+                self.reloadExternalTasks()
                 self.syncError = Strings.error(e)
                 self.syncFailureKind = Strings.syncFailureKind(e)
                 let headline = self.syncFailureKind.map(Strings.syncFailureHeadline) ?? Strings.error(e)

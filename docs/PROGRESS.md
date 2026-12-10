@@ -1,5 +1,22 @@
 # Momentum progress and handoff
 
+## 2026-12-10 Recoverable local edits before Nextcloud sync (B-215)
+
+- Ordinary Nextcloud sync now reads an externally updated durable profile before
+  choosing the idle path or taking its upload snapshot. All native clients use the
+  shared engine. The stale-write guard remains in place for edits during exchange;
+  the next attempt reloads rather than getting stuck on a stale image.
+- TestFlight keeps its command socket disabled. The Mac now watches the task
+  directory independently of that setting so both the first save and atomic file
+  replacements can refresh visible tasks. After a failed exchange the Mac checks
+  for external edits whose notification was skipped.
+- A loopback WebDAV regression runs the actual `mo` binary. One direct write and
+  one socket-routed write upload once each, and their exact IDs appear once each
+  on a fresh peer and on disk. A second regression preserves a mid-exchange edit.
+  The Rust workspace suite passed 532 tests on macOS (15 existing skips), and
+  all 282 MomentumKit tests passed, including the socket-disabled watcher fixture.
+  No TestFlight rollout or live-profile verification was performed.
+
 ## 2026-12-08 CLI daily recurrence (F-089)
 
 - `mo task create --due YYYY-MM-DD --repeat-every-days N` on `task/0.5.0`

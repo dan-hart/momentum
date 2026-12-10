@@ -193,6 +193,51 @@ fn benchmark_idle_engine_exchange() {
 }
 
 #[test]
+fn nextcloud_reloads_external_tasks_before_syncing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_string_lossy().into_owned();
+    let engine = Engine::open(path.clone());
+    engine.add_task("From the desktop".into(), View::Today);
+    let external = Engine::open(path.clone());
+    external.add_task("From another process".into(), View::Today);
+    assert_eq!(titles(&engine), ["From the desktop"]);
+    let server = PausedDav::fixture(usize::MAX, 0, false);
+
+    let report = engine.sync_nextcloud(server.settings.clone()).unwrap();
+    assert!(report.uploaded);
+    assert_eq!(report.ops_uploaded, 2);
+    assert_eq!(titles(&engine), ["From another process", "From the desktop"]);
+    assert_eq!(titles(&Engine::open(path)), titles(&engine));
+
+    let peer_dir = tempfile::tempdir().unwrap();
+    let peer = Engine::open(peer_dir.path().to_string_lossy().into_owned());
+    assert!(peer.sync_nextcloud(server.settings.clone()).unwrap().downloaded);
+    assert_eq!(titles(&peer), titles(&engine));
+}
+
+#[test]
+fn nextcloud_can_retry_after_an_external_commit_during_exchange() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_string_lossy().into_owned();
+    let engine = Engine::open(path.clone());
+    let mut server = PausedDav::new();
+    let syncing = engine.clone();
+    let settings = server.settings.clone();
+    let exchange = std::thread::spawn(move || syncing.sync_nextcloud(settings));
+    server.arrived.recv_timeout(Duration::from_secs(5)).unwrap();
+    let external = Engine::open(path.clone());
+    external.add_task("External edit during exchange".into(), View::Today);
+    server.release();
+
+    assert!(matches!(exchange.join().unwrap(), Err(CoreError::Io { .. })));
+    assert_eq!(titles(&Engine::open(path.clone())), ["External edit during exchange"]);
+
+    assert!(engine.sync_nextcloud(server.settings.clone()).unwrap().uploaded);
+    assert_eq!(titles(&engine), ["External edit during exchange"]);
+    assert_eq!(titles(&Engine::open(path)), titles(&engine));
+}
+
+#[test]
 fn unchanged_exchange_preserves_task_files_and_search_index() {
     let dir = tempfile::tempdir().unwrap();
     let engine = Engine::open(dir.path().to_string_lossy().into_owned());

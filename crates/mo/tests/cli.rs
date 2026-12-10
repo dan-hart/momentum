@@ -604,6 +604,73 @@ fn live_engine_receives_one_tag_and_json_sync_acknowledgment() {
 }
 
 #[cfg(unix)]
+#[allow(dead_code)]
+#[path = "../../momentum-sync/src/mock_dav.rs"]
+mod mock_dav;
+
+#[cfg(unix)]
+#[test]
+fn direct_cli_write_and_live_cli_requests_sync_once() {
+    use momentum_core::{ipc::CliDelegate, Engine, NextcloudSettings};
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
+
+    struct Delegate(mpsc::Sender<()>);
+    impl CliDelegate for Delegate {
+        fn store_changed(&self) {}
+        fn sync_requested(&self) {
+            self.0.send(()).unwrap();
+        }
+    }
+
+    let mo = Mo::new();
+    let path = mo.dir.path().to_string_lossy().into_owned();
+    let engine = Engine::open(path.clone());
+    let dav = mock_dav::MockDav::start();
+    let settings = NextcloudSettings {
+        optimized: false,
+        server_url: dav.url.clone(),
+        user_name: "u".into(),
+        password: "p".into(),
+        folder: "fixture".into(),
+        compress: false,
+        encryption_password: None,
+    };
+
+    // The sandboxed desktop variant has no CLI listener. Use the real mo process,
+    // and skip watcher reload to exercise the engine's independent sync safeguard.
+    let direct = mo.json(&["task", "create", "Added while no socket listens"]);
+    let first_id = direct["item"]["id"].as_str().unwrap();
+    assert!(engine.all_tasks().is_empty());
+    assert_eq!(engine.sync_nextcloud(settings.clone()).unwrap().ops_uploaded, 1);
+
+    // The ordinary desktop variant routes through the live owner instead.
+    let (requested, received) = mpsc::channel();
+    engine.clone().serve_cli(Arc::new(Delegate(requested))).unwrap();
+    let routed = mo.json(&["task", "create", "Added through the active socket"]);
+    let second_id = routed["item"]["id"].as_str().unwrap();
+    assert_eq!(engine.pending_count(), 1);
+    assert_eq!(mo.json(&["sync"])["status"], "requested");
+    received.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(received.try_recv().is_err());
+    assert_eq!(engine.sync_nextcloud(settings.clone()).unwrap().ops_uploaded, 1);
+    assert_eq!(engine.sync_nextcloud(settings.clone()).unwrap().ops_uploaded, 0);
+
+    let peer = Mo::new();
+    let receiving = Engine::open(peer.dir.path().to_string_lossy().into_owned());
+    assert!(receiving.sync_nextcloud(settings).unwrap().downloaded);
+    let mut expected = vec![first_id.to_string(), second_id.to_string()];
+    expected.sort();
+    for actual in [engine.clone(), Engine::open(path), receiving] {
+        let mut actual_ids: Vec<_> = actual.all_tasks().into_iter().map(|task| task.id).collect();
+        actual_ids.sort();
+        assert_eq!(actual_ids, expected);
+        assert_eq!(actual.pending_count(), 0);
+    }
+    engine.stop_cli_server();
+}
+
+#[cfg(unix)]
 #[test]
 fn live_rejection_and_timeout_never_fall_back_to_direct_write() {
     use std::io::{BufRead, BufReader, Write};

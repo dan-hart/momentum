@@ -39,9 +39,8 @@ public protocol SoundPlayer: AnyObject {
 }
 
 #if os(macOS)
-/// Watches one file for writes by another process (`mo` when the app's socket is not up).
-/// Atomic writes replace the file rather than changing it, so the watch is re-armed after
-/// a rename or a delete.
+/// Watches the store directory for another process's atomic file replacements.
+/// The directory remains stable even when a store file first appears or its inode is replaced.
 public final class FileWatcher: @unchecked Sendable {
     private var source: DispatchSourceFileSystemObject?
     private var retry: DispatchWorkItem?
@@ -49,8 +48,8 @@ public final class FileWatcher: @unchecked Sendable {
     private let onChange: @Sendable () -> Void
     private let lock = NSLock()
 
-    public init(file: URL, onChange: @escaping @Sendable () -> Void) {
-        self.path = file.path
+    public init(directory: URL, onChange: @escaping @Sendable () -> Void) {
+        self.path = directory.path
         self.onChange = onChange
         start()
     }
@@ -58,7 +57,7 @@ public final class FileWatcher: @unchecked Sendable {
     private func start() {
         let fd = open(path, O_EVTONLY)
         guard fd >= 0 else {
-            // The store file is created on the first change; look again in a while.
+            // The directory may be transiently unavailable after a provider event.
             let item = DispatchWorkItem { [weak self] in self?.start() }
             lock.withLock { retry = item }
             DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: item)
@@ -78,6 +77,9 @@ public final class FileWatcher: @unchecked Sendable {
         s.setCancelHandler { close(fd) }
         s.resume()
         lock.withLock { source = s }
+        // Catch a write before the first open, or between an atomic replacement
+        // and re-arming. An unchanged profile makes the callback a no-op.
+        onChange()
     }
 
     deinit {
