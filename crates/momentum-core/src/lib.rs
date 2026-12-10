@@ -38,7 +38,7 @@ mod sync_cancellation;
 mod sync_policy;
 pub use sync_policy::*;
 mod task_links;
-pub use task_links::{TaskLink, TaskLinkSource, task_links};
+pub use task_links::{task_links, TaskLink, TaskLinkSource};
 pub mod text;
 pub mod types;
 

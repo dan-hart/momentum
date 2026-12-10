@@ -4506,3 +4506,10 @@ non-app completion scope remain explicitly unverified/limited, not claimed as fi
   preservation, peer download, no duplicate upload, and retry after a racing edit.
   A native app-state test covers task observation with the command socket disabled.
   No live profiles were touched.
+
+## B-216 — Task detail link CI fails formatting, extraction and GTK mapping
+
+- **Severity/scope:** CI blocker for F-088. Rustfmt and gettext fail independently of GTK. The native assertion was observed on Linux ARM64 Devel; the other Flatpak matrix cells were cancelled, not proven failing.
+- **Observed:** On [CI run 48624492572](https://github.com/dan-hart/momentum/actions/runs/48624492572), the link changes had rustfmt differences and three GTK strings missing from the POT despite existing German translations. The GTK editor test found the three expected URLs, then failed its combined order/mapping assertion after a single idle drain.
+- **Repair:** Format the affected Rust code, add the three extracted keys to the template, and separate the GTK order assertion from a bounded condition wait for mapping. The test still requires all three correct URLs in order, before the title, and visibly mapped. Production link behavior is unchanged.
+- **Verification:** Local formatting, extraction and catalog checks are included in the fix; a fresh hosted Flatpak matrix run is required to verify the presentation check.

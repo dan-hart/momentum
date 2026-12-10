@@ -4961,3 +4961,15 @@ msgstr ""
 #: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
 msgid "Review completed work in the optional Accomplishments charts."
 msgstr ""
+
+#: crates/app/src/task_form.rs:353
+msgid "Open link in title"
+msgstr ""
+
+#: crates/app/src/task_form.rs:354
+msgid "Open link in notes"
+msgstr ""
+
+#: crates/app/src/task_form.rs:389
+msgid "Could not open link"
+msgstr ""

@@ -1472,9 +1472,18 @@ fn task_editor_puts_each_saved_link_before_the_title_field() {
             ]
         );
         assert!(
-            links
-                .iter()
-                .all(|(index, button)| *index < title_index && button.is_mapped())
+            links.iter().all(|(index, _)| *index < title_index),
+            "saved links should precede the title"
+        );
+        // The dialog presentation needs a frame from the display. Draining
+        // only pending sources can stop before the display maps its children.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while links.iter().any(|(_, button)| !button.is_mapped()) && std::time::Instant::now() < deadline {
+            pump_ms(10);
+        }
+        assert!(
+            links.iter().all(|(_, button)| button.is_mapped()),
+            "all saved links should map after the dialog is presented"
         );
         win.close();
     });

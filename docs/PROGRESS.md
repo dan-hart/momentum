@@ -33,6 +33,15 @@
   Android reuse the native repeat editor and the existing schedule format.
   These checks did not exercise device-to-device sync or mobile interaction.
 
+## 2026-12-10 Task detail link CI repair (F-088/B-216)
+
+- Traced the Rustfmt, translation-template and Linux GTK failures in
+  [run 48624492572](https://github.com/dan-hart/momentum/actions/runs/48624492572).
+  The targeted candidate retains the link count, URI order, placement and mapped
+  visibility checks. No app behavior, sync logic or release configuration changed.
+- Local gates: rustfmt, gettext extraction and catalog checks. The fresh Linux
+  Flatpak matrix must confirm the GTK mapping assertion across profiles/architectures.
+
 ## 2026-12-06 Task detail links (F-088)
 
 - Local changes in `task/0.5.0` based on `331a1f5`. Linux, macOS, iOS and

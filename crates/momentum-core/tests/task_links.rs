@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Dan Hart
 
-use momentum_core::{TaskLinkSource, task_links};
+use momentum_core::{task_links, TaskLinkSource};
 
 #[test]
 fn links_follow_field_and_text_order_and_use_first_occurrence() {
