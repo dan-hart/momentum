@@ -692,6 +692,60 @@ fn upcoming_recurring_previews_offer_schedule_editing_without_task_controls() {
 }
 
 #[test]
+fn upcoming_preview_and_task_share_title_and_metadata_columns() {
+    on_gtk(|| {
+        reset_settings();
+        reset_typography_settings();
+        let (win, _dir) = empty_window();
+        let tomorrow = day_str(today_n() + 1);
+        let ordinary_title = "An ordinary task";
+        let preview_title = "A recurring preview";
+        win.add_task_with_notes(ordinary_title, None, Some(&tomorrow));
+        let mut configuration = RepeatCfg::for_task(&Task::new(preview_title, INBOX_PROJECT_ID));
+        configuration.id = "geometry-preview".into();
+        configuration.repeat_cycle = "DAILY".into();
+        configuration.start_date = Some(tomorrow);
+        win.engine()
+            .with_store_mut(|store| store.state.task_repeat_cfg.insert("geometry-preview", configuration));
+        win.go_to(View::Upcoming);
+        win.present();
+
+        let columns = |title: &str, compact: bool| {
+            let row = descendants(win.imp().task_box.upcast_ref())
+                .into_iter()
+                .filter_map(|widget| widget.downcast::<adw::ActionRow>().ok())
+                .find(|row| row.title() == title && row.is_mapped())
+                .expect("mapped upcoming row");
+            assert_eq!(row.has_css_class("compact-row"), compact);
+            let label_start = |class: &str| {
+                let label = descendants(row.upcast_ref())
+                    .into_iter()
+                    .find(|label| label.is::<gtk::Label>() && label.has_css_class(class))
+                    .expect("native title or subtitle label");
+                label.compute_bounds(&row).expect("allocated label").x()
+            };
+            (label_start("title"), label_start("subtitle"))
+        };
+        for density in ["regular", "compact"] {
+            settings().set_string("row-density", density).unwrap();
+            pump_ms(250);
+            let ordinary = columns(ordinary_title, density == "compact");
+            let preview = columns(preview_title, density == "compact");
+            assert!(
+                (ordinary.0 - preview.0).abs() <= 1.0,
+                "{density}: title {ordinary:?} vs {preview:?}"
+            );
+            assert!(
+                (ordinary.1 - preview.1).abs() <= 1.0,
+                "{density}: metadata {ordinary:?} vs {preview:?}"
+            );
+        }
+        settings().reset("row-density");
+        win.close();
+    });
+}
+
+#[test]
 fn upcoming_recurring_preview_stays_readable_and_reachable_at_250_percent() {
     on_gtk(|| {
         reset_settings();

@@ -836,16 +836,22 @@ struct TaskRowContent: SwiftUI.View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     private var density: TaskRowDensity { TaskRowDensity.from(rowDensity) }
+    private let leadingControlWidth: CGFloat = 44
 
     var body: some SwiftUI.View {
         HStack(spacing: 10) {
             if task.occurrence != nil {
-                Image(systemName: "repeat").foregroundStyle(AccentTheme.secondaryText).accessibilityHidden(true)
+                // A preview's symbol takes the same space as the completion control.
+                Image(systemName: "repeat")
+                    .foregroundStyle(AccentTheme.secondaryText)
+                    .frame(width: leadingControlWidth)
+                    .accessibilityHidden(true)
             } else if !task.archived, presentation == .browsing {
                 Button(action: toggle) {
                     Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
-                        .font(.title2).frame(minWidth: 44, minHeight: density.minimumRowHeight)
-                        .contentShape(Rectangle().size(width: 44, height: 44, anchor: .center))
+                        .font(.title2)
+                        .frame(minWidth: leadingControlWidth, maxWidth: leadingControlWidth, minHeight: density.minimumRowHeight)
+                        .contentShape(Rectangle().size(width: leadingControlWidth, height: 44, anchor: .center))
                         .symbolRenderingMode(.hierarchical)
                         .contentTransition(.symbolEffect(.replace, options: .nonRepeating))
                         .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? false : task.isDone)
@@ -859,8 +865,12 @@ struct TaskRowContent: SwiftUI.View {
             if task.occurrence != nil {
                 VStack(alignment: .leading, spacing: 8) {
                     details.accessibilityElement(children: .combine).accessibilityValue(accessibleDetails)
-                    Button("Edit repeat schedule", action: open).buttonStyle(.borderless)
-                        .frame(minHeight: 44)
+                    Button(action: open) {
+                        Text("Edit repeat schedule")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
                 }
             } else if task.archived {
                 details

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
@@ -97,8 +98,10 @@ import com.codedbydan.momentum.core.*
             }
             items(section.rows, key = { row -> when(row) { is Row.Task -> "t-${row.row.id}"; is Row.Project -> "p-${row.item.id}"; is Row.Tag -> "g-${row.item.id}" } }) { row ->
                 when(row) {
-                    is Row.Task -> if(row.row.occurrence != null) RecurringPreviewItem(row.row, state, editRepeatSchedule)
-                        else Box(Modifier.padding(horizontal = if(calm && period) 12.dp else 0.dp)) { TaskItem(row.row, state, vm, preservesSearchFocus, menu) }
+                    is Row.Task -> Box(Modifier.padding(horizontal = if(calm && period) 12.dp else 0.dp)) {
+                        if(row.row.occurrence != null) RecurringPreviewItem(row.row, state, editRepeatSchedule)
+                        else TaskItem(row.row, state, vm, preservesSearchFocus, menu)
+                    }
                     is Row.Project -> ListItem(headlineContent = { TaskContentText {
                         Text(row.item.title, color = nativeLabelInk(row.item.color), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     } }, modifier = Modifier.clickable { vm.navigate(View.Project(row.item.id)) })
@@ -120,18 +123,41 @@ import com.codedbydan.momentum.core.*
 }
 
 @Composable private fun RecurringPreviewItem(row: TaskRow, state: UiState, editSchedule: (String) -> Unit) {
-    ListItem(
-        headlineContent = { TaskContentText { Text(row.title, maxLines = 3, overflow = TextOverflow.Ellipsis) } },
-        leadingContent = { Icon(Icons.Default.DateRange, null) },
-        supportingContent = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(taskMetadata(row, state, false), style = taskTypography().bodyMedium)
-                Text(stringResource(R.string.recurring_preview), style = MaterialTheme.typography.labelMedium)
-                TextButton({ editSchedule(row.occurrence!!.repeatCfgId) }) { Text(stringResource(R.string.edit_repeat_schedule)) }
+    val occurrence = requireNotNull(row.occurrence)
+    val compact = state.snapshot!!.settings.compact
+    TaskRowSurface(
+        compact = compact,
+        modifier = taskRowModifier(row),
+        container = MaterialTheme.colorScheme.surface,
+        headline = {
+            TaskContentText {
+                Text(row.title, maxLines = if(compact) 2 else 3, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        leading = { Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.DateRange, null)
+        } },
+        supporting = {
+            TaskContentText(taskTypography().bodyMedium) {
+                Column(verticalArrangement = Arrangement.spacedBy(if(compact) 1.dp else 3.dp)) {
+                    val metadata = taskMetadata(row, state, false)
+                    if(metadata.isNotEmpty()) Text(metadata, maxLines = if(compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.recurring_preview), style = MaterialTheme.typography.labelMedium)
+                    Box(
+                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("edit-repeat-schedule")
+                            .clickable(role = Role.Button) { editSchedule(occurrence.repeatCfgId) },
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(stringResource(R.string.edit_repeat_schedule),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
         },
     )
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    TaskRowDivider(row, state)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -150,7 +176,7 @@ import com.codedbydan.momentum.core.*
             vm.acceptTaskFocus(state.taskFocusRequest)
         }
     }
-    var modifier = Modifier.fillMaxWidth().padding(start = if(row.isSubtask) 20.dp else 0.dp).focusRequester(focus)
+    var modifier = taskRowModifier(row).focusRequester(focus)
     if(!row.archived) modifier = modifier.combinedClickable(
         onClickLabel = if(state.selecting) stringResource(R.string.select_tasks) else openDescription,
         onClick = { if(state.selecting) vm.select(row.id) else vm.edit(row.id) },
@@ -196,6 +222,22 @@ import com.codedbydan.momentum.core.*
                 Icon(Icons.Default.MoreVert, stringResource(R.string.task_actions, row.title))
             }
         }} else null
+    TaskRowSurface(compact, modifier, container, headline, supporting, leading, trailing)
+    TaskRowDivider(row, state)
+}
+
+private fun taskRowModifier(row: TaskRow): Modifier =
+    Modifier.fillMaxWidth().padding(start = if(row.isSubtask) 20.dp else 0.dp)
+
+@Composable private fun TaskRowSurface(
+    compact: Boolean,
+    modifier: Modifier,
+    container: Color,
+    headline: @Composable () -> Unit,
+    supporting: (@Composable () -> Unit)?,
+    leading: (@Composable () -> Unit)?,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     if(compact) {
         Surface(modifier = modifier, color = container) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 2.dp),
@@ -211,7 +253,13 @@ import com.codedbydan.momentum.core.*
     } else ListItem(modifier = modifier,
         colors = ListItemDefaults.colors(containerColor = container),
         headlineContent = headline, supportingContent = supporting, leadingContent = leading, trailingContent = trailing)
-    if(!(state.view == View.Today && state.snapshot?.preferences?.groupBy == GroupBy.MORNING_NIGHT && !row.isDone)) HorizontalDivider(Modifier.padding(start = if(row.archived) 16.dp else 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable private fun TaskRowDivider(row: TaskRow, state: UiState) {
+    if(!(state.view == View.Today && state.snapshot?.preferences?.groupBy == GroupBy.MORNING_NIGHT && !row.isDone)) {
+        HorizontalDivider(Modifier.padding(start = if(row.archived) 16.dp else 72.dp),
+            color = MaterialTheme.colorScheme.outlineVariant)
+    }
 }
 
 private data class MetadataLabel(val text: String, val color: String? = null)

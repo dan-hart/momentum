@@ -635,9 +635,18 @@ import XCTest
     }
 
     func testUpcomingRecurringPreviewHasOnlyTheRepeatScheduleAction() async throws {
+        try await checkUpcomingRecurringPreview(density: .regular)
+    }
+
+    func testCompactUpcomingRecurringPreviewMatchesTaskColumnAndRemainsEditOnly() async throws {
+        try await checkUpcomingRecurringPreview(density: .compact)
+    }
+
+    private func checkUpcomingRecurringPreview(density: TaskRowDensity) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let defaultsName = "momentum-preview-row-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+        defaults.set(density.rawValue, forKey: PrefKey.rowDensity)
         let model = MobileAppModel(isolatedDirectory: directory, defaults: defaults)
         await model.foreground()
         let worker = try XCTUnwrap(model.worker)
@@ -648,6 +657,8 @@ import XCTest
         draft.cycle = .daily
         draft.startDate = dayOffset(day: today(), days: 1)
         _ = await worker.saveRepeat(id, draft: draft)
+        let ordinary = await worker.createTaskFromText("Ordinary fixture", view: .today)
+        _ = await worker.organize(.tomorrow([try XCTUnwrap(ordinary.createdTaskID)]))
         let mounted = try HostingFixture.mount(
             NavigationStack { TaskScreen(view: .upcoming) }.environment(model).environment(model.sync),
             defaults: defaults, defaultsName: defaultsName
@@ -655,6 +666,16 @@ import XCTest
         defer { mounted.unmount(); try? FileManager.default.removeItem(at: directory) }
         let edit = String(localized: "Edit repeat schedule")
         try await mounted.wait(until: "recurrence preview schedule action") { mounted.hasAccessibilityElement(label: edit) }
+        let ordinaryFrame = try XCTUnwrap(mounted.accessibilityElement(label: "Open Ordinary fixture")).frame
+        let recurringFrame = try XCTUnwrap(mounted.accessibilitySnapshot().first {
+            $0.label?.hasPrefix("Future repeat fixture") == true
+        }).frame
+        let editFrame = try XCTUnwrap(mounted.accessibilityElement(label: edit)).frame
+        XCTAssertEqual(recurringFrame.minX, ordinaryFrame.minX, accuracy: 1,
+                       "Repeat symbol and completion button must occupy the same leading column")
+        XCTAssertEqual(editFrame.minX, ordinaryFrame.minX, accuracy: 1,
+                       "The edit action must start at the ordinary title column")
+        XCTAssertGreaterThanOrEqual(editFrame.height, 44, "Keep a comfortable schedule edit target")
         XCTAssertFalse(mounted.hasAccessibilityElement(label: "Complete Future repeat fixture"))
         XCTAssertFalse(mounted.hasAccessibilityElement(label: "Open Future repeat fixture"))
         XCTAssertTrue(mounted.activateAccessibilityElement(label: edit))

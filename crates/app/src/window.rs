@@ -108,6 +108,7 @@ mod imp {
         #[template_child]
         pub task_box: TemplateChild<gtk::Box>,
         pub current_list: RefCell<Option<gtk::ListBox>>,
+        pub task_prefixes: gtk::SizeGroup,
         pub completion_message: RefCell<crate::empty_messages::Selection>,
         #[template_child]
         pub add_entry: TemplateChild<gtk::Entry>,
@@ -197,6 +198,7 @@ mod imp {
                 view_options_button: Default::default(),
                 task_box: Default::default(),
                 current_list: Default::default(),
+                task_prefixes: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
                 completion_message: Default::default(),
                 add_entry: Default::default(),
                 sync_button: Default::default(),
@@ -3311,7 +3313,15 @@ impl MomentumWindow {
             row.add_prefix(&warning);
         }
         if let Some(occurrence) = &t.occurrence {
-            row.add_prefix(&gtk::Image::from_icon_name("media-playlist-repeat-symbolic"));
+            // Match the native check button's allocated column without introducing
+            // a hidden completion control or fixing the width to a theme's metrics.
+            let prefix = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            prefix.set_valign(gtk::Align::Center);
+            let repeat_icon = gtk::Image::from_icon_name("media-playlist-repeat-symbolic");
+            repeat_icon.set_halign(gtk::Align::Center);
+            prefix.append(&repeat_icon);
+            imp.task_prefixes.add_widget(&prefix);
+            row.add_prefix(&prefix);
             let edit = gtk::Button::builder()
                 .icon_name("document-edit-symbolic")
                 .tooltip_text(gettext("Edit repeat schedule"))
@@ -3362,6 +3372,7 @@ impl MomentumWindow {
                 move |c| w.set_done(&id, c.is_active())
             ));
         }
+        imp.task_prefixes.add_widget(&check);
         row.add_prefix(&check);
         if !archived {
             // Ctrl+click enters selection mode with this task, like Files.

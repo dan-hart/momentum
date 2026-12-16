@@ -1,5 +1,18 @@
 # Momentum progress and handoff
 
+## 2026-12-15 Align recurring preview rows (F-063, B-217)
+
+- Matched each platform's regular task text column in the reusable native row.
+  macOS, iOS and Android align the edit link with that column; GTK keeps its
+  native trailing edit button. Preview actions and data behavior are unchanged.
+- Native iOS geometry tests reproduced the misalignment and undersized edit
+  target before the fix, then passed in regular and compact density. Android's
+  five Upcoming Preview tests passed on an API 36 emulator. macOS demo Coming
+  Up matched the text column with standard and enlarged typography.
+- Native GTK measured the same title/subtitle allocation in both densities.
+  The full-app regression compiled but was not exercised on Linux. Verified
+  on the local patch based on `b08bef4`; nothing was published.
+
 ## 2026-12-10 Recoverable local edits before Nextcloud sync (B-215)
 
 - Ordinary Nextcloud sync now reads an externally updated durable profile before

@@ -4,6 +4,27 @@
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-217 — Recurring previews do not align with ordinary task rows
+
+- **Severity and scope.** Visual and interaction defect in Coming Up and any
+  list using the native repeat-preview row (F-063). Reproduced on macOS, iOS,
+  Android, and native GTK controls.
+- **Reproduction.** Compare a projected recurring occurrence with a normal
+  scheduled task. The repeat symbol and checkbox had different widths; the
+  preview text or edit action could start in a different column. On iOS the
+  outer 44-point edit frame did not expand the actual button's touch area.
+- **Fix.** Use the normal completion-control column for the preview symbol.
+  Line up the Apple/Android text action with the task title, keeping the iOS
+  and Android edit targets at least 44 pt and 48 dp respectively. GTK retains
+  the native trailing edit button. Occurrences remain read-only except for
+  editing the repeat schedule; no recurrence, storage or sync changes.
+- **Evidence.** On the local patch based on `b08bef4`, regular and compact
+  iOS native tests and Android emulator tests verify title/edit alignment and
+  edit-only behavior. macOS Coming Up was checked with demo data at regular,
+  compact and enlarged type sizes. GTK's native allocation harness verified
+  title/metadata alignment in both densities; the full application regression
+  compiled but still needs a Linux display runner.
+
 ## B-213 — Nextcloud can reuse an ETag after a same-second overwrite
 
 - **Severity and platforms.** High for legacy Nextcloud sync on Linux,

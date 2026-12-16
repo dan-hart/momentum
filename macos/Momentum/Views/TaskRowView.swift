@@ -13,6 +13,8 @@ struct TaskRowView: SwiftUI.View {
     let layout: TaskRowLayout
     @State private var targeted = false
     private var compact: Bool { layout.compact }
+    private let leadingControlWidth: CGFloat = 16
+    private let columnSpacing: CGFloat = 10
 
     var body: some SwiftUI.View {
         Group {
@@ -29,6 +31,7 @@ struct TaskRowView: SwiftUI.View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.tint)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, leadingControlWidth + columnSpacing)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -46,28 +49,34 @@ struct TaskRowView: SwiftUI.View {
     }
 
     private var rowContent: some SwiftUI.View {
-        HStack(alignment: .center, spacing: 10) {
-            if row.occurrence != nil {
-                Image(systemName: "repeat").foregroundStyle(.secondary)
-            } else if row.archived {
-                Image(systemName: "checkmark")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-            } else {
-                Toggle(isOn: Binding(get: { row.isDone }, set: { done in
-                    // Finish AppKit's table callback before moving/removing this row.
-                    Task { @MainActor in
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                            state.setDone(row.id, done)
+        HStack(alignment: .center, spacing: columnSpacing) {
+            // Checkboxes, archived checks and preview symbols share one native gutter.
+            Group {
+                if row.occurrence != nil {
+                    Image(systemName: "repeat")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                } else if row.archived {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Toggle(isOn: Binding(get: { row.isDone }, set: { done in
+                        // Finish AppKit's table callback before moving/removing this row.
+                        Task { @MainActor in
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                                state.setDone(row.id, done)
+                            }
                         }
+                    })) {
+                        EmptyView()
                     }
-                })) {
-                    EmptyView()
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
+                    .accessibilityLabel(String(localized: "Done: \(row.title)"))
                 }
-                .toggleStyle(.checkbox)
-                .labelsHidden()
-                .accessibilityLabel(String(localized: "Done: \(row.title)"))
             }
+            .frame(width: leadingControlWidth)
             VStack(alignment: .leading, spacing: layout.textSpacing) {
                 Text(row.title)
                     .appFont(.body, area: .content)

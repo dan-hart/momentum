@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
@@ -65,6 +66,33 @@ class UpcomingPreviewTest {
         compose.onAllNodes(isToggleable()).assertCountEquals(0)
         compose.runOnUiThread { vm.selectAll() }
         Assert.assertTrue("read-only occurrences cannot enter a bulk task command", vm.state.value.selected.isEmpty())
+    }
+
+    @Test fun previewGeometryMatchesRegularRows() = assertPreviewAlignment(compact = false)
+
+    @Test fun previewGeometryMatchesCompactRows() = assertPreviewAlignment(compact = true)
+
+    private fun assertPreviewAlignment(compact: Boolean) = runBlocking {
+        repository.updateSettings { it.copy(compact = compact) }
+        repository.read {
+            createTask(TaskDraft("Ordinary fixture", "", LocalDate.now().plusDays(1).toString(),
+                null, null, 0.0, "", emptyList(), emptyList()), View.Today)
+        }
+        compose.runOnUiThread { vm.navigate(View.Upcoming) }
+        compose.waitUntil(15_000) { !vm.state.value.loading && vm.state.value.view == View.Upcoming }
+        val ordinary = compose.onNodeWithText("Ordinary fixture", useUnmergedTree = true)
+        val preview = compose.onAllNodesWithText("Recurring fixture", useUnmergedTree = true).onFirst()
+        val label = compose.onAllNodesWithText(app.getString(R.string.edit_repeat_schedule),
+            useUnmergedTree = true).onFirst()
+        val action = compose.onAllNodesWithTag("edit-repeat-schedule").onFirst()
+        ordinary.assertExists()
+        preview.assertExists()
+        label.assertExists()
+        val titleStart = preview.getUnclippedBoundsInRoot().left
+        Assert.assertEquals(ordinary.getUnclippedBoundsInRoot().left, titleStart)
+        Assert.assertEquals(titleStart, label.getUnclippedBoundsInRoot().left)
+        action.assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        Unit
     }
 
     @Test fun overdueRowsHaveAnExplicitCalloutAlongsideTheirDate() {
