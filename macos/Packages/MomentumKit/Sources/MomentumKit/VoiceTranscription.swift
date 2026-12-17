@@ -2,6 +2,7 @@
 import AVFoundation
 import FoundationModels
 import Speech
+import os
 
 enum VoiceCaptureError: Error {
     case intelligence, language, microphonePermission, microphone, assets, limit, empty, extraction, save
@@ -161,7 +162,7 @@ final class VoiceTranscription {
 
 /// AVAudioEngine invokes this converter serially on the input tap. Only the tap
 /// accesses it after installation, and each returned buffer is independently owned.
-private final class VoiceAudioConverter: @unchecked Sendable {
+final class VoiceAudioConverter: @unchecked Sendable {
     private let converter: AVAudioConverter
     private let format: AVAudioFormat
 
@@ -176,11 +177,16 @@ private final class VoiceAudioConverter: @unchecked Sendable {
         guard frames > 0, let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames) + 32) else {
             return nil
         }
-        var supplied = false
+        // The synchronous converter may request input repeatedly. Hand off this
+        // tap buffer exactly once, even with an SDK that imports a Sendable block.
+        let pending = OSAllocatedUnfairLock(uncheckedState: Optional(input))
         let status = converter.convert(to: output, error: nil) { _, status in
-            status.pointee = supplied ? .noDataNow : .haveData
-            defer { supplied = true }
-            return supplied ? nil : input
+            let buffer = pending.withLockUnchecked { value in
+                defer { value = nil }
+                return value
+            }
+            status.pointee = buffer == nil ? .noDataNow : .haveData
+            return buffer
         }
         return status == .error ? nil : output
     }

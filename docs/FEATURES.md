@@ -1,5 +1,9 @@
 # Momentum feature ledger
 
+F-090 and MVP-027 include the shared Apple audio conversion check for
+[B-218](BUGS.md#b-218-voice-conversion-fails-to-compile-with-xcode-266).
+Synthetic input does not establish physical microphone acceptance.
+
 The [0.5.0 base requirements](../BUSINESS_RULES.md) map shared workflows, native
 capture, CLI operations and Voice Quick Add to regression tests. [Drift](drift.md)
 flags changes to their implementation and evidence. Native verification stays

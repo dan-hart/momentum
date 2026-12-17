@@ -1,5 +1,17 @@
 # Momentum progress and handoff
 
+## 2026-12-17 Release preflight
+
+- Clean CI lacked the optional LibreSync source checkout. Linking the pinned
+  upstream license in the Android guide fixed the [Drift job](https://github.com/dan-hart/momentum/actions/runs/50010611492/job/154159058254).
+- At `c5723c2`, opt-in nearby tests passed on macOS and the mobile hostless
+  suite. The 0.5.0 (509) internal builds use that source. They predate the
+  B-218 compatibility change for the hosted Xcode 26.6 toolchain.
+- Dirty worktree on that revision, F-090 and B-218. Xcode 27.2 passed the four
+  enabled VoiceQuickAddTests including synthetic PCM conversion. The optional
+  on-device extraction test was disabled for this focused run. Check hosted
+  Swift compilation before tagging. Keep physical audio testing separate.
+
 ## 2026-12-17 Base requirements for 0.5.0
 
 - Dirty `task/0.5.0` at `e789094`, including local F-090. The [27 requirements](../BUSINESS_RULES.md)

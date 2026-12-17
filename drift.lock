@@ -207,13 +207,18 @@ sig = "1e41a4b563bb584c"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Sources/MomentumKit/VoiceTranscription.swift"
+sig = "6af682b14f9f206e"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
 target = "macos/Packages/MomentumKit/Tests/MomentumKitTests/AppStateTests.swift"
 sig = "d80963c6c7e57686"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "macos/Packages/MomentumKit/Tests/MomentumKitTests/VoiceQuickAddTests.swift"
-sig = "21940c8a555f3f78"
+sig = "e0231818a2a6d939"
 
 [[bindings]]
 doc = "docs/drift.md"

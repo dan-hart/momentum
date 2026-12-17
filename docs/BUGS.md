@@ -8,6 +8,17 @@ A stale [Drift binding](drift.md) prompts review and does not establish a defect
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-218 Voice conversion fails to compile with Xcode 26.6
+
+- High, release blocking. The [hosted Mac job](https://github.com/dan-hart/momentum/actions/runs/50009820811)
+  at `9703f6b` failed to compile MomentumKit. Xcode 26.6 treats the audio input
+  block as Sendable and rejects mutation of the captured flag. The same Apple
+  source built for iOS and macOS with Xcode 27.2. Linux and Android do not use it.
+- F-090 requires each buffer to be supplied once. Take the buffer from a
+  synchronized optional on the first request and report no more data thereafter.
+  The MVP-027 test checks empty input and two successive synthetic buffers.
+  Hosted compilation and physical microphone acceptance are separate checks.
+
 ## B-217 — Recurring previews do not align with ordinary task rows
 
 - **Severity and scope.** Visual and interaction defect in Coming Up and any

@@ -1,10 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AVFoundation
 import Foundation
 import MomentumCore
 import Testing
 @testable import MomentumKit
 
 struct VoiceQuickAddTests {
+    @Test func voiceConversionSuppliesEachBufferOnce() throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+        let converter = try #require(VoiceAudioConverter(from: format, to: format))
+        let input = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 64))
+        #expect(converter.convert(input) == nil)
+        input.frameLength = 64
+        let samples = try #require(input.floatChannelData?[0])
+        for value: Float in [0.25, -0.5] {
+            samples.update(repeating: value, count: 64)
+            let output = try #require(converter.convert(input))
+            #expect(output.frameLength == 64)
+            #expect(output !== input)
+            #expect(output.floatChannelData?[0][0] == value)
+        }
+    }
+
     let projects = [
         ProjectRef(id: "inbox", title: "Inbox", color: nil),
         ProjectRef(id: "house", title: "House", color: nil),
