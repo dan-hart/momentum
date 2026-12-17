@@ -1,0 +1,231 @@
+version = 1
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "android/app/src/androidTest/java/com/codedbydan/momentum/ComposeFlowTest.kt"
+sig = "614d378d02ec8d60"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "android/app/src/main/java/com/codedbydan/momentum/ui/MomentumApp.kt"
+sig = "dae9da0e79792364"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "android/app/src/main/java/com/codedbydan/momentum/ui/QuickAdd.kt"
+sig = "3e584d454e0d4103"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/app/src/quick_add.rs"
+sig = "2fc492479b21b7f2"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/app/src/tests/ui.rs"
+sig = "233ada8a25331ded"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/app/src/window.rs"
+sig = "5229fba89bbdfceb"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/mo/src/crud.rs"
+sig = "2e4b56a9b667e271"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/mo/src/lib.rs"
+sig = "f1c9f2f15b952123"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/mo/src/notes.rs"
+sig = "28e15d0da6da46c2"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/mo/tests/cli.rs"
+sig = "7f4139d48028397b"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/accomplishments.rs"
+sig = "3dd5f41a5909d852"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/backup.rs"
+sig = "49d87331baf5b1a7"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/crud.rs"
+sig = "3bf4c31984c4c8e1"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/engine.rs"
+sig = "e7d2bcc8cc133fee"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/inbox_cleanup.rs"
+sig = "1572af9701c35857"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/ipc.rs"
+sig = "fd05e4ed8d466f01"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/listing.rs"
+sig = "2da34a48686b6db8"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/mutation_tests.rs"
+sig = "5694495af84aa095"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/notifications.rs"
+sig = "186d893753c7d152"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/occurrences.rs"
+sig = "2d882858024bbf5d"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/p2p.rs"
+sig = "0ac5d18420265979"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/task_links.rs"
+sig = "3360af8cfbf5635a"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/tests.rs"
+sig = "4681907e08f277b7"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/text.rs"
+sig = "6b03039dbc6f0ccf"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/src/transport_tests.rs"
+sig = "323f60d125a4deb0"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/tests/inbox_cleanup.rs"
+sig = "b7b6128a21560d82"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-core/tests/task_links.rs"
+sig = "470ec3c9bb1ab046"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-model/src/lib.rs"
+sig = "9d168fa04a24fd69"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-store/src/durability.rs"
+sig = "91a2453562dc2fd7"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-store/src/lib.rs"
+sig = "6b42031490665c7d"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "crates/momentum-sync/src/lib.rs"
+sig = "48432a271719df3f"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "ios/Momentum/Settings/SettingsScreen.swift"
+sig = "4f79da67f5d4ba9b"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "ios/Momentum/Tasks/TaskScreen.swift"
+sig = "79ef0758eb7e2ccb"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "ios/Momentum/Tasks/TaskWorkspace.swift"
+sig = "195a863c92180c9f"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "ios/MomentumViewTests/TaskMutationIntegrationTests.swift"
+sig = "7ac635e35b2f46d7"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "ios/MomentumViewTests/ViewRenderingTests.swift"
+sig = "9d4217b2dd47be98"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "macos/Momentum/Views/QuickAddField.swift"
+sig = "4aa143a5828ab3ac"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Sources/MomentumKit/AppState.swift"
+sig = "a75f7839d54daa3c"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Sources/MomentumKit/VoiceQuickAdd.swift"
+sig = "812743921fc1e529"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Sources/MomentumKit/VoiceQuickAddViews.swift"
+sig = "16788540b827e0bf"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Sources/MomentumKit/VoiceTaskExtraction.swift"
+sig = "1e41a4b563bb584c"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Tests/MomentumKitTests/AppStateTests.swift"
+sig = "d80963c6c7e57686"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Tests/MomentumKitTests/VoiceQuickAddTests.swift"
+sig = "21940c8a555f3f78"
+
+[[bindings]]
+doc = "docs/drift.md"
+target = ".github/CODEOWNERS"
+sig = "55b6baddfa015672"
+
+[[bindings]]
+doc = "docs/drift.md"
+target = ".github/workflows/ci.yml"
+sig = "24eb4939d7704f11"
+
+[[bindings]]
+doc = "docs/drift.md"
+target = "build-aux/tests/test_drift.py"
+sig = "f4fc448ae441f3c2"

@@ -1,5 +1,9 @@
 # Momentum bug ledger
 
+For regressions against [base requirements](../BUSINESS_RULES.md), record the
+MVP ID with the affected feature and add the regression test to the map.
+A stale [Drift binding](drift.md) prompts review and does not establish a defect.
+
 0.4.17 delivery (2026-11-03) includes B-182–B-185 on main at `3f669c1`. Exact-source
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
@@ -24,6 +28,18 @@ channels are verified in PROGRESS. Broader manual/device acceptance remains sepa
   compact and enlarged type sizes. GTK's native allocation harness verified
   title/metadata alignment in both densities; the full application regression
   compiled but still needs a Linux display runner.
+
+## B-214 Undo after moving a newly added task could leave a stale project entry
+
+- Medium severity. Reproduced in the shared engine during F-090 development. Add a
+  batch, move a task to a second project, then use the original batch's Undo. The
+  inverse delete held the task's original project and left its ID in the new list.
+- Resolve the task's current relationships when applying a creation Undo. An older
+  move Undo skips a task that is already absent. The regression checks both project
+  lists, checks the original tag and ordering, and preserves an unrelated task.
+- macOS and iOS are the intended Voice Quick Add surfaces. The shared Undo fix also
+  applies to existing core callers. Native timing and interaction remain pending.
+
 
 ## B-213 — Nextcloud can reuse an ETag after a same-second overwrite
 

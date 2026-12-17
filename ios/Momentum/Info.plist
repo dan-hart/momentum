@@ -40,6 +40,8 @@
 	<false/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Dan Hart. GPL-3.0-or-later.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Momentum listens while you use Voice Quick Add to turn speech into tasks on this device.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Momentum imports reminders from the list you choose. Your Apple Reminders are never changed.</string>
 	<key>UIApplicationSceneManifest</key>

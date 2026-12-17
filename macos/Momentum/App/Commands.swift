@@ -11,6 +11,7 @@ import SwiftUI
 struct MomentumCommands: Commands {
     let state: AppState
     @Environment(\.openSettings) private var openSettings
+    @AppStorage(VoiceQuickAdd.preferenceKey) private var voiceEnabled = false
 
     @FocusedValue(\.selectAllTasks) private var selectAllTasks
 
@@ -43,6 +44,13 @@ struct MomentumCommands: Commands {
                 .keyboardShortcut(shortcut(.newProject))
             Button(String(localized: "Quick Add…")) { WindowOpener.shared.open?("quick-add") }
                 .keyboardShortcut(shortcut(.quickAdd))
+            if voiceEnabled {
+                Button(state.voiceQuickAdd.isCapturing
+                       ? String(localized: "Stop Voice Capture")
+                       : String(localized: "Voice Quick Add")) { state.toggleVoiceQuickAdd() }
+                    .disabled(state.isShowingAccomplishments
+                              || !(state.voiceQuickAdd.canStart || state.voiceQuickAdd.isCapturing))
+            }
             Divider()
             Button(String(localized: "Import Backup…")) { importBackup() }.disabled(!state.canRestoreBackup)
             Button(String(localized: "Export Backup…")) { exportBackup() }

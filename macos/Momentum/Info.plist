@@ -49,6 +49,8 @@
 	<string>© 2026 Dan Hart. GPL-3.0-or-later.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Momentum syncs with your other devices on the local network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Momentum listens while you use Voice Quick Add to turn speech into tasks on this device.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSRemindersFullAccessUsageDescription</key>

@@ -5,6 +5,9 @@ notes at the end), written
 so that the same product can be rebuilt on another platform. It is the spec, not the
 history. If you start an iOS or macOS Momentum, this is the file to read first.
 
+The [base requirements](../BUSINESS_RULES.md) select current behaviors for
+automated regression checks and [Drift review](drift.md).
+
 ## 1. What Momentum is
 
 Momentum is a daily task planner with one design rule: **feel native, first**. On Linux

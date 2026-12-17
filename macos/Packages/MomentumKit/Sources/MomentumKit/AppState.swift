@@ -68,6 +68,7 @@ public enum LocalDataReset: CaseIterable, Sendable {
 @MainActor
 @Observable
 public final class AppState {
+    public let voiceQuickAdd = VoiceQuickAdd()
     public let engine: Engine
     public let defaults: UserDefaults
     public let keychain: Keychain
@@ -778,6 +779,22 @@ public final class AppState {
     public func addTask(withNotes text: String, notes: String?, due: String?) {
         apply(engine.addTaskWithNotes(text: text, notes: notes, due: due))
     }
+    public func toggleVoiceQuickAdd() {
+        if voiceQuickAdd.isCapturing { voiceQuickAdd.stop() }
+        else { startVoiceQuickAdd() }
+    }
+
+    public func startVoiceQuickAdd() {
+        guard sheet == nil, !isShowingAccomplishments else { return }
+        let view = view
+        voiceQuickAdd.start {
+            VoiceQuickAdd.Destination(view: view, projects: self.engine.projects(), tags: self.engine.tags())
+        } commit: { drafts, view in
+            let outcome = try self.engine.createTaskBatch(drafts: drafts, view: view)
+            self.apply(outcome, undoName: String(localized: "Add Tasks", bundle: .module))
+        }
+    }
+
     @discardableResult public func createTask(_ draft: TaskDraft) -> Outcome {
         let outcome = engine.createTask(draft: draft, view: view)
         apply(outcome)

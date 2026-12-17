@@ -222,3 +222,70 @@ fn rejected_capture_and_empty_tag_selection_do_not_create_orphan_tags() {
         "an empty target selection must not create a tag"
     );
 }
+
+fn voice_draft(title: &str, project: &str) -> TaskDraft {
+    TaskDraft {
+        title: title.into(),
+        project_id: project.into(),
+        due_day: None,
+        time: None,
+        reminder_minutes_before: None,
+        estimate_ms: 0.0,
+        notes: String::new(),
+        tag_ids: vec![],
+        new_tags: vec![],
+    }
+}
+
+#[test]
+fn spoken_tasks_commit_and_undo_as_one_batch() {
+    let (engine, dir, _) = seeded(1);
+    let project = engine.add_project("House".into()).unwrap();
+    let tag = engine.add_tag("Maintenance".into()).unwrap();
+    let mut first = voice_draft("Book sweep", &project);
+    first.tag_ids.push(tag.clone());
+    let second = voice_draft("Buy filters", &project);
+    let result = engine.create_task_batch(vec![first, second], View::tag(&tag)).unwrap();
+    let undo = result.undo.unwrap();
+    let reopened = Engine::open(dir.path().to_string_lossy().into_owned());
+    reopened.with_store(|store| {
+        let ids = &store.state.project.entities[&project].task_ids;
+        let tasks: Vec<_> = ids.iter().map(|id| &store.state.task.entities[id]).collect();
+        assert_eq!(
+            tasks.iter().map(|task| task.title.as_str()).collect::<Vec<_>>(),
+            ["Book sweep", "Buy filters"]
+        );
+        assert!(tasks.iter().all(|task| task.tag_ids == [tag.clone()]));
+    });
+    let moved = engine.with_store(|store| store.state.project.entities[&project].task_ids[0].clone());
+    let destination = engine.add_project("Another project".into()).unwrap();
+    assert!(engine.move_to_project(vec![moved], destination.clone()).changed);
+    engine.add_task("Unrelated".into(), View::Today);
+    assert!(engine.undo_batch(undo).changed);
+    engine.undo(); // The older move Undo must not recreate a dangling list entry.
+    engine.with_store(|store| {
+        assert!(store.state.project.entities[&project].task_ids.is_empty());
+        assert!(store.state.project.entities[&destination].task_ids.is_empty());
+        assert_eq!(store.state.task.ids.len(), 2);
+    });
+}
+
+#[test]
+fn spoken_batch_rejects_stale_destinations_and_retries_failed_save() {
+    let (engine, dir, _) = seeded(1);
+    let before = snapshot(&engine);
+    let valid = voice_draft("First", INBOX_PROJECT_ID);
+    let unknown = voice_draft("Second", "deleted-project");
+    assert!(engine
+        .create_task_batch(vec![valid.clone(), unknown], View::Today)
+        .is_err());
+    assert_eq!(snapshot(&engine), before);
+    let blocked_path = dir.path().join("pending.json.tmp");
+    std::fs::create_dir(&blocked_path).unwrap();
+    assert!(engine.create_task_batch(vec![valid.clone()], View::Today).is_err());
+    assert_eq!(snapshot(&engine), before);
+    assert!(engine.undo_top().is_none());
+    std::fs::remove_dir(blocked_path).unwrap();
+    assert!(engine.create_task_batch(vec![valid], View::Today).unwrap().changed);
+    assert_eq!(engine.with_store(|store| store.state.task.ids.len()), 2);
+}

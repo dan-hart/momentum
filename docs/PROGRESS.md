@@ -1,5 +1,30 @@
 # Momentum progress and handoff
 
+## 2026-12-17 Base requirements for 0.5.0
+
+- Dirty `task/0.5.0` at `e789094`, including local F-090. The [27 requirements](../BUSINESS_RULES.md)
+  cover shared task behavior, four native capture paths, F-078/F-079/F-082,
+  F-084–F-090 and the B-214 batch undo regression. Keep the local voice sources
+  and test files with this baseline. [Review process](drift.md).
+- Local macOS automation passed all 49 mapped Rust and CLI tests, all six map
+  checks and all 45 Drift bindings. The wider momentum-core and mo run passed
+  346 with six timing benchmarks ignored. Three mapped MomentumKit quick-add
+  and routing tests passed. No native interaction or remote CI claim.
+- Follow-up on dirty `task/0.5.0` at `0aa7d7f`. Fast-forwarded three commits
+  and reconciled the ledgers while retaining F-090 and B-214 alongside B-215,
+  B-216 and B-217. Compared the local source edits with the pre-merge copy.
+  MVP-012 now checks external edits before sync, retry after a concurrent
+  external write and exactly-once uploads for standalone and live CLI writes.
+  Reviewed nine stale files and bound the CLI command handler.
+- Post-integration macOS automation passed Rust formatting, six map checks,
+  46 Drift bindings, all 52 mapped tests and the non-GTK Rust workspace
+  (534 passed, 15 ignored). Regenerated Apple bindings. Both hostless Apple
+  suites passed with optional skips. The separate six-test CLI and voice run
+  passed, including on-device English and German transcript routing.
+  The isolated iOS QA simulator passed all four focused tests for opt-out,
+  Add presentation and regular/compact recurring previews. Physical microphone,
+  VoiceOver, GTK, Android and remote CI were not exercised in this run.
+
 ## 2026-12-15 Align recurring preview rows (F-063, B-217)
 
 - Matched each platform's regular task text column in the reusable native row.
@@ -29,6 +54,28 @@
   The Rust workspace suite passed 532 tests on macOS (15 existing skips), and
   all 282 MomentumKit tests passed, including the socket-disabled watcher fixture.
   No TestFlight rollout or live-profile verification was performed.
+
+## 2026-12-08 Voice Quick Add (F-090)
+
+- Local changes on `task/0.5.0` based on `e789094`. iOS and macOS use an opt-in,
+  on-device SpeechAnalyzer and Foundation Models capture path. A Rust batch
+  validates project and tag IDs, publishes one durable edit, and provides exact
+  task-batch Undo. Unknown explicit destinations go to editable review. See
+  [Voice Quick Add](VOICE-QUICK-ADD.md) and [B-214](BUGS.md#b-214-undo-after-moving-a-newly-added-task-could-leave-a-stale-project-entry).
+- The Rust workspace passed 531 tests with 15 existing skips. MomentumKit passed
+  285 tests, including the optional real Apple Foundation Models English and German
+  transcript fixtures. MomentumMobile passed 181 tests. The macOS Debug source and
+  TestFlight configurations and the iOS Debug Simulator app built with regenerated
+  UniFFI bindings. The locally signed source app contains the audio input entitlement
+  and microphone usage description. The TestFlight project-generation regression passes. On an
+  isolated iOS 26.5 simulator, the signed Voice Quick Add opt-out rendering test
+  passed. The signed full view suite ran 129 tests with three skips and four
+  failing cases, reproduced in focused runs on clean `e789094`: two in Sync Settings
+  and two in task selection. The signed run passed all four Keychain boundary tests.
+- Both Apple platforms remain Implemented. Physical microphone startup and
+  release timing, native press behavior, offline capture, permissions and VoiceOver
+  still require acceptance on an eligible Mac and iPhone. Linux and Android capture
+  remain Planned.
 
 ## 2026-12-08 CLI daily recurrence (F-089)
 

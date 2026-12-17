@@ -16,6 +16,14 @@ extension EngineWorker {
     public func taskDetail(_ id: String) -> TaskDetail? { engine.taskDetail(id: id) }
     public func taskMenu(_ id: String) -> TaskMenuInfo? { engine.taskMenu(id: id) }
     public func editingProjects() -> [ProjectRef] { engine.projects() }
+
+    public func voiceQuickAddDestination(in view: MomentumCore.View) -> VoiceQuickAdd.Destination {
+        VoiceQuickAdd.Destination(view: view, projects: engine.projects(), tags: engine.tags())
+    }
+
+    public func createTaskBatch(_ drafts: [TaskDraft], in view: MomentumCore.View) throws -> Outcome {
+        try engine.createTaskBatch(drafts: drafts, view: view)
+    }
     public func editingTags() -> [TagRef] { engine.tags() }
     public func inboxCleanupInput() -> InboxCleanupInput { InboxCleanupInput(engine: engine) }
     public func applyInboxCleanup(_ changes: [InboxCleanupChange]) -> Outcome {

@@ -62,6 +62,8 @@ targets:
       - package: MomentumKit
     entitlements:
       path: Momentum/Momentum.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
     preBuildScripts:
       - name: Build Rust core
         script: |
@@ -109,6 +111,7 @@ targets:
         SUVerifyUpdateBeforeExtraction: true
         NSSupportsAutomaticTermination: false
         NSSupportsSuddenTermination: false
+        NSMicrophoneUsageDescription: "Momentum listens while you use Voice Quick Add to turn speech into tasks on this device."
         NSRemindersFullAccessUsageDescription: "Momentum reads your selected reminders list to import incomplete reminders as independent tasks. Apple Reminders stays unchanged."
         NSLocalNetworkUsageDescription: "Momentum syncs with your other devices on the local network."
         NSBonjourServices: ["_libresync._tcp"]

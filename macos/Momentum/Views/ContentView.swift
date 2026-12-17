@@ -45,6 +45,7 @@ struct ContentView: SwiftUI.View {
             if !Task.isCancelled { state.searchTextChanged() }
         }
         .toolbar(id: "main") { ToolbarItems() }
+        .modifier(VoiceQuickAddSurface(voice: state.voiceQuickAdd))
         .sheet(item: $state.sheet, onDismiss: state.sheetDismissed) { sheet in
             sheetView(sheet)
         }
@@ -217,10 +218,17 @@ struct BannerView: SwiftUI.View {
 /// restore them; the choice persists with the window's toolbar configuration.
 struct ToolbarItems: CustomizableToolbarContent {
     @Environment(AppState.self) private var state
+    @AppStorage(VoiceQuickAdd.preferenceKey) private var voiceEnabled = false
 
     var body: some CustomizableToolbarContent {
         ToolbarItem(id: "new-task", placement: .primaryAction) {
-            Button { state.newTask() } label: { Label(String(localized: "New Task"), systemImage: "plus") }
+            Button {
+                if state.voiceQuickAdd.allowsManualAdd { state.newTask() }
+            } label: { Label(String(localized: "New Task"), systemImage: "plus") }
+                .modifier(VoiceHoldGesture(enabled: voiceEnabled && !state.isShowingAccomplishments,
+                                           start: state.startVoiceQuickAdd,
+                                           stop: state.voiceQuickAdd.endHold,
+                                           cancel: state.voiceQuickAdd.cancelHold))
                 .help(String(localized: "New Task (\(state.modifier.symbol)N)"))
         }
         ToolbarItem(id: "sync") {

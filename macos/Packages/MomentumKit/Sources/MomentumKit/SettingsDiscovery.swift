@@ -86,6 +86,7 @@ public enum SettingsDiscovery {
         "integrations.dock": ("Dock badge", ""),
         "integrations.menu-bar": ("Show in the menu bar", ""),
         "integrations.reminders-import": ("Apple Reminders", ""),
+        "integrations.voice-quick-add": ("Voice Quick Add", "voice speech microphone Sprache Mikrofon Diktat"),
         "updates.check": ("Check for Updates…", "upgrade update Aktualisierung aktualisieren"),
         "updates.automatic": ("Check automatically", "automatic automatisch"),
         "updates.restart": ("Restart Momentum…", "restart Neustart"),

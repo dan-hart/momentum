@@ -14,6 +14,23 @@ on:
 name: CI
 
 jobs:
+  drift:
+    name: Requirements and Drift
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: fiberplane/drift@fc90540acb1a3f15ab3c90b4c8c9bac16c7a6522 # v0.10.1
+        with:
+          version: v0.10.1
+      - run: python3 build-aux/tests/test_drift.py
+      - run: drift check
+
   release-tooling:
     name: Release channel regressions
     runs-on: ubuntu-latest
@@ -86,6 +103,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Native libraries for the mo keyring
         run: sudo apt-get update -q && sudo apt-get install -y -q libdbus-1-dev pkg-config
+      - name: Require passing results for every mapped Rust and CLI regression
+        run: python3 build-aux/tests/test_drift.py --core
       - name: Test every crate except the GTK app
         run: cargo test --workspace --exclude momentum
         env:

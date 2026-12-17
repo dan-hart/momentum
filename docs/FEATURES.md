@@ -1,5 +1,10 @@
 # Momentum feature ledger
 
+The [0.5.0 base requirements](../BUSINESS_RULES.md) map shared workflows, native
+capture, CLI operations and Voice Quick Add to regression tests. [Drift](drift.md)
+flags changes to their implementation and evidence. Native verification stays
+with the platform rows below.
+
 F-025/F-026/F-075 (2026-12-06, B-201/B-202) reuse the first changed Nextcloud
 response and try the authenticated address of a recently seen single LibreSync
 peer before discovery. The shared changes are Implemented for Linux, macOS,
@@ -116,6 +121,7 @@ platform interaction. It does not mean a mobile app or binding already exists.
 | ID | Capability / acceptance scope | Linux | macOS | iOS | Android | Evidence, differences, and remaining work |
 |---|---|---|---|---|---|---|
 | F-089 | Create a daily-interval recurrence in `mo` | Verified | Verified | Not applicable | Not applicable | Extends F-008 and F-030. A first due date and positive day interval save atomically as a task and native repeat configuration. Mobile has no `mo` distribution and consumes the same schedule through its existing native recurrence support. See the [CLI reference](CLI.md#tasks-and-subtasks) and [verification](PROGRESS.md#2026-12-08-cli-daily-recurrence-f-089). |
+| F-090 | Opt-in on-device Voice Quick Add | Planned | Implemented | Implemented | Planned | Hold the macOS toolbar New Task button or iOS floating Add Task button. Release to add multiple tasks, route to existing projects and tags, review unresolved requests, and undo the task batch. Native start/stop commands support keyboard and accessibility. Uses Apple Speech and Foundation Models. See [Voice Quick Add](VOICE-QUICK-ADD.md) and the [handoff](PROGRESS.md#2026-12-08-voice-quick-add-f-090). |
 | F-088 | Open links from task details | Implemented | Implemented | Implemented | Implemented | Shared Rust extracts and deduplicates explicit HTTP and HTTPS links from saved titles and notes. Each native editor stacks accessible, source-labeled buttons above the editable fields. The system opens the selected destination. Linux catalog and native editor presentation checks follow [B-216](BUGS.md#b-216--task-detail-link-ci-fails-formatting-extraction-and-gtk-mapping). See [MVP](MVP.md#23-editing-tasks) and [verification scope](PROGRESS.md#2026-12-06-task-detail-links-f-088). |
 | F-087 | Task, subtask, project and tag CRUD in `mo` | Verified | Implemented | Not applicable | Not applicable | Extends F-004/F-006/F-007/F-009/F-030. Commands share checked local and desktop-owner execution. Task patches support title, project moves, tags, note, estimate, schedule, reminder and completion. Project deletion requires confirmation and retains native deletion semantics. Mobile has no supported `mo` distribution. See [CLI examples](CLI.md#tasks-and-subtasks). |
 | F-086 | Task note read, replace, editor and clear in `mo` | Verified | Implemented | Not applicable | Not applicable | Extends F-006/F-030. Linux and macOS share the checked Rust notes operation, with standalone storage and acknowledged same-profile desktop IPC. Covers current tasks, subtasks, completed tasks and read-only archive notes. The 2026-12-01 progress entry records native Linux process acceptance and macOS app-state acceptance. Mobile has no supported `mo` distribution. See [CLI reference](CLI.md#task-notes) and B-197. |

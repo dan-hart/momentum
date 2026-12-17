@@ -64,6 +64,7 @@ targets:
     info:
       path: Momentum/Info.plist
       properties:
+        NSMicrophoneUsageDescription: "Momentum listens while you use Voice Quick Add to turn speech into tasks on this device."
         NSRemindersFullAccessUsageDescription: "Momentum imports reminders from the list you choose. Your Apple Reminders are never changed."
         CFBundleDisplayName: Momentum
         CFBundleShortVersionString: "$(MARKETING_VERSION)"

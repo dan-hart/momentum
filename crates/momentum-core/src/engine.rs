@@ -400,6 +400,20 @@ impl Inner {
         }
         id
     }
+    fn apply_undo(&mut self, actions: Vec<Action>) {
+        for action in actions {
+            match &action {
+                // Creation Undo may be invoked from its toast after the task has moved.
+                // Use its current project, parent, and children in the delete operation.
+                Action::DeleteTask { task, .. } => {
+                    self.delete_task(&task.id);
+                }
+                Action::MoveToProject { task, .. } if self.task(&task.id).is_none() => {}
+                _ => self.dispatch(action),
+            }
+        }
+    }
+
     pub(crate) fn task(&self, id: &str) -> Option<Task> {
         self.store.state.task.entities.get(id).cloned()
     }
@@ -666,6 +680,55 @@ impl Inner {
             undo: Some(undo),
             sync_now: false,
         }
+    }
+    fn task_from_draft(&mut self, draft: TaskDraft, view: &View, source: Option<String>, aliases: Vec<String>) -> Task {
+        let project = if draft.project_id.is_empty() {
+            self.project_for(view)
+        } else {
+            draft.project_id.clone()
+        };
+        let mut t = Task::new(draft.title.trim(), &project);
+        if let Some(source) = &source {
+            t.extra.insert("momentumImportSource".into(), json!(source));
+            if !aliases.is_empty() {
+                t.extra.insert("momentumImportAliases".into(), json!(aliases));
+            }
+        }
+        t.due_with_time = draft
+            .time
+            .and_then(|c| local_ms(&draft.due_day.clone().unwrap_or_else(today_str), c.hour, c.minute));
+        t.due_day = draft.due_day.clone().filter(|_| t.due_with_time.is_none());
+        t.remind_at = match (t.due_with_time, draft.reminder_minutes_before) {
+            (Some(d), Some(m)) => Some(d.saturating_sub(m as u64 * 60_000)),
+            _ => None,
+        };
+        t.time_estimate = draft.estimate_ms;
+        if !draft.notes.is_empty() {
+            t.notes = Some(draft.notes.clone());
+        }
+        t.tag_ids = draft.tag_ids.clone();
+        for name in draft.new_tags.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            let id = self.ensure_tag(name);
+            if !t.tag_ids.contains(&id) {
+                t.tag_ids.push(id);
+            }
+        }
+        match view {
+            View::Tag { id } if !t.tag_ids.contains(id) => t.tag_ids.push(id.clone()),
+            View::Morning | View::Tonight => {
+                let slot = if *view == View::Morning {
+                    Slot::Morning
+                } else {
+                    Slot::Tonight
+                };
+                let id = self.ensure_slot_tag(slot);
+                if !t.tag_ids.contains(&id) {
+                    t.tag_ids.push(id);
+                }
+            }
+            _ => {}
+        }
+        t
     }
     pub(crate) fn delete_task(&mut self, id: &str) -> Option<Vec<Action>> {
         let task = self.task(id)?;
@@ -1342,52 +1405,7 @@ impl Engine {
                     return TaskCreation { outcome, id: None };
                 }
             }
-            let project = if draft.project_id.is_empty() {
-                g.project_for(&view)
-            } else {
-                draft.project_id.clone()
-            };
-            let mut t = Task::new(draft.title.trim(), &project);
-            if let Some(source) = &source {
-                t.extra.insert("momentumImportSource".into(), json!(source));
-                if !aliases.is_empty() {
-                    t.extra.insert("momentumImportAliases".into(), json!(aliases));
-                }
-            }
-            t.due_with_time = draft
-                .time
-                .and_then(|c| local_ms(&draft.due_day.clone().unwrap_or_else(today_str), c.hour, c.minute));
-            t.due_day = draft.due_day.clone().filter(|_| t.due_with_time.is_none());
-            t.remind_at = match (t.due_with_time, draft.reminder_minutes_before) {
-                (Some(d), Some(m)) => Some(d.saturating_sub(m as u64 * 60_000)),
-                _ => None,
-            };
-            t.time_estimate = draft.estimate_ms;
-            if !draft.notes.is_empty() {
-                t.notes = Some(draft.notes.clone());
-            }
-            t.tag_ids = draft.tag_ids.clone();
-            for name in draft.new_tags.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-                let id = g.ensure_tag(name);
-                if !t.tag_ids.contains(&id) {
-                    t.tag_ids.push(id);
-                }
-            }
-            match &view {
-                View::Tag { id } if !t.tag_ids.contains(id) => t.tag_ids.push(id.clone()),
-                View::Morning | View::Tonight => {
-                    let slot = if view == View::Morning {
-                        Slot::Morning
-                    } else {
-                        Slot::Tonight
-                    };
-                    let id = g.ensure_slot_tag(slot);
-                    if !t.tag_ids.contains(&id) {
-                        t.tag_ids.push(id);
-                    }
-                }
-                _ => {}
-            }
+            let t = g.task_from_draft(draft, &view, source, aliases);
             let id = t.id.clone();
             g.dispatch(Action::AddTask { task: t, bottom: true });
             TaskCreation {
@@ -1400,6 +1418,53 @@ impl Engine {
             id: None,
         })
     }
+    /// Creates all reviewed drafts in one durable transaction, with one Undo.
+    pub fn create_task_batch(&self, drafts: Vec<TaskDraft>, view: View) -> Result<Outcome, CoreError> {
+        if drafts.is_empty() {
+            return Ok(Outcome::none());
+        }
+        let invalid = || CoreError::Invalid {
+            message: "Invalid task or unavailable project/tag".into(),
+        };
+        self.try_edit_checked(|g| {
+            let state = &g.store.state;
+            if matches!(&view, View::Tag { id } if !state.tag.entities.contains_key(id)) {
+                return Err(invalid());
+            }
+            for draft in &drafts {
+                let project = if draft.project_id.is_empty() {
+                    g.project_for(&view)
+                } else {
+                    draft.project_id.clone()
+                };
+                if draft.title.trim().is_empty()
+                    || !state.project.entities.get(&project).is_some_and(|p| !p.is_archived)
+                    || draft
+                        .tag_ids
+                        .iter()
+                        .any(|id| id == TODAY_TAG_ID || !state.tag.entities.contains_key(id))
+                {
+                    return Err(invalid());
+                }
+            }
+            let mut undo = Vec::with_capacity(drafts.len());
+            for draft in drafts {
+                let task = g.task_from_draft(draft, &view, None, vec![]);
+                g.dispatch(Action::AddTask {
+                    task: task.clone(),
+                    bottom: true,
+                });
+                undo.push(Action::DeleteTask {
+                    task,
+                    sub_tasks: vec![],
+                });
+            }
+            let n = undo.len() as u32;
+            let undo = g.push_undo(undo);
+            Ok(changed_with(Message::TasksAdded { n }, Some(undo)))
+        })
+    }
+
     /// The edit dialog closing: only the fields that differ become one `updateTask`.
     pub fn save_task(&self, id: String, draft: TaskDraft) -> Outcome {
         self.edit(|g| {
@@ -2049,9 +2114,7 @@ impl Engine {
                     sync_now: false,
                 };
             };
-            for a in actions {
-                g.dispatch(a);
-            }
+            g.apply_undo(actions);
             changed_with(Message::Undone, None)
         })
     }
@@ -2062,9 +2125,7 @@ impl Engine {
                 return Outcome::none();
             };
             let (_, actions) = g.undo.remove(pos);
-            for a in actions {
-                g.dispatch(a);
-            }
+            g.apply_undo(actions);
             Outcome::changed()
         })
     }

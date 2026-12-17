@@ -6,7 +6,7 @@ SPDX-PackageSupplier = "Dan Hart <race-unbent-water@duck.com>"
 SPDX-PackageDownloadLocation = "https://github.com/dan-hart/momentum"
 
 [[annotations]]
-path = ["data/icons/**", "data/resources/screenshots/**", "data/*.in", "data/*.in.in", "data/resources/resources.gresource.xml", "data/resources/sounds/provenance.json", "data/resources/sounds/quiet-provenance.json", "po/**", "docs/**", "*.md", "momentum.doap", "Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "rustfmt.toml", ".editorconfig", ".gitignore", ".gitallowed", ".github/**", "build-aux/*.json", "build-aux/flathub/**", "REUSE.toml", "meson_options.txt", "crates/app/meson.build", "po/meson.build"]
+path = ["data/icons/**", "data/resources/screenshots/**", "data/*.in", "data/*.in.in", "data/resources/resources.gresource.xml", "data/resources/sounds/provenance.json", "data/resources/sounds/quiet-provenance.json", "po/**", "docs/**", "*.md", "momentum.doap", "Cargo.toml", "Cargo.lock", "drift.lock", "crates/*/Cargo.toml", "rustfmt.toml", ".editorconfig", ".gitignore", ".gitallowed", ".github/**", "build-aux/*.json", "build-aux/flathub/**", "REUSE.toml", "meson_options.txt", "crates/app/meson.build", "po/meson.build"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Dan Hart"
 SPDX-License-Identifier = "GPL-3.0-or-later"

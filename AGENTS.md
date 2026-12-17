@@ -16,7 +16,9 @@ this commitment.
 
 1. Inspect the checkout, branch/worktree, Git status, and applicable instructions.
    Preserve existing changes; do not assume the outer checkout contains current work.
-2. Read [FEATURES.md](docs/FEATURES.md), [BUGS.md](docs/BUGS.md), and
+2. Check [base requirements](BUSINESS_RULES.md) and the [Drift review process](docs/drift.md).
+   Preserve covered behavior and run the mapped tests. Never refresh signatures just to pass CI.
+   Read [FEATURES.md](docs/FEATURES.md), [BUGS.md](docs/BUGS.md), and
    [PROGRESS.md](docs/PROGRESS.md), then the specifications relevant to the task.
 3. Use [MVP.md](docs/MVP.md) for existing task behavior,
    [TESTING.md](docs/TESTING.md) for verification, [RELEASING.md](docs/RELEASING.md)

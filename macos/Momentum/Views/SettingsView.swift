@@ -284,6 +284,7 @@ private struct GeneralSettings: SwiftUI.View {
             } header: {
                 Text(String(localized: "Keyboard"))
             }
+            VoiceQuickAddSettings()
             Section(String(localized: "Desktop")) {
                 dockBadgePicker.settingsTarget("integrations.dock")
                 Text(String(localized: "Counts unfinished tasks. Subtasks are included with their parent. The badge is hidden when the count is zero."))

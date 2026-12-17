@@ -65,6 +65,9 @@ struct TaskScreen: SwiftUI.View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(PrefKey.colorfulLabels) private var colorful = true
+    @AppStorage(VoiceQuickAdd.preferenceKey) private var voiceEnabled = false
+    @AppStorage(MobileAppearance.hapticsKey) private var voiceHaptics = true
+    @State private var voice = VoiceQuickAdd()
     @AppStorage(PrefKey.modifierKey) private var modifierRaw = ModifierKey.command.rawValue
     let view: MomentumCore.View
     var dismissesWhenViewDisappears = true
@@ -351,6 +354,8 @@ struct TaskScreen: SwiftUI.View {
                     .padding(.bottom, 12)
             }
         }
+        .modifier(VoiceQuickAddSurface(voice: voice, haptics: voiceHaptics))
+        .onChange(of: view) { _, _ in voice.cancel() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if editMode.isEditing, !selection.isEmpty, let snapshot {
                 TaskDropDestinations(
@@ -411,6 +416,10 @@ struct TaskScreen: SwiftUI.View {
                     SyncStatusToolbarButton(state: sync)
                     if view != .archive {
                         Menu {
+                            if voiceEnabled {
+                                Button("Voice Quick Add", systemImage: "mic") { toggleVoiceQuickAdd() }
+                                    .disabled(model.worker == nil || !voice.canStart)
+                            }
                             Button("Select Tasks") {
                                 transitionSelection(to: [], editing: true, feedback: .selection)
                             }
@@ -532,9 +541,38 @@ struct TaskScreen: SwiftUI.View {
     }
 
     private var addTaskButton: some SwiftUI.View {
-        FloatingAddTaskButton { model.add(in: view) }
+        Group {
+            if voiceEnabled {
+                floatingAddButton
+                    .modifier(VoiceHoldGesture(enabled: true, start: startVoiceQuickAdd,
+                                               stop: voice.endHold, cancel: voice.cancelHold))
+                    .accessibilityAction(named: Text("Voice Quick Add"), toggleVoiceQuickAdd)
+            } else {
+                floatingAddButton
+            }
+        }
             .disabled(model.worker == nil)
             .accessibilityFocused($taskFocusFallback, equals: .add)
+    }
+
+    private var floatingAddButton: some SwiftUI.View {
+        FloatingAddTaskButton { if voice.allowsManualAdd { model.add(in: view) } }
+    }
+
+    private func toggleVoiceQuickAdd() {
+        if voice.isCapturing { voice.stop() }
+        else { startVoiceQuickAdd() }
+    }
+
+    private func startVoiceQuickAdd() {
+        guard let worker = model.worker, !model.showingAdd else { return }
+        let sourceView = view
+        voice.start {
+            await worker.voiceQuickAddDestination(in: sourceView)
+        } commit: { drafts, view in
+            let outcome = try await worker.createTaskBatch(drafts, in: view)
+            model.accept(outcome)
+        }
     }
 
     private var selectionActions: some SwiftUI.View {

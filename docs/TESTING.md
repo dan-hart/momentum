@@ -86,6 +86,17 @@ OSTree positive/negative controls separately exercise stale versions, unexpected
 keys and downgrade protection. Record the actual Actions revision/run and public
 channel refs in PROGRESS; this scope does not establish a new native build.
 
+## Base requirements
+
+Use the [requirement map](../BUSINESS_RULES.md) and [Drift review process](drift.md)
+alongside the platform suites. The focused Rust and CLI runner rejects missing or ignored tests.
+
+```sh
+python3 build-aux/tests/test_drift.py --core
+python3 build-aux/tests/test_drift.py
+drift check
+```
+
 ## Run it
 
 ```sh

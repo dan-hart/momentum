@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Voice Quick Add": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgaben per Sprache hinzufügen"
+          }
+        }
+      }
+    },
+    "Stop Voice Capture": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachaufnahme stoppen"
+          }
+        }
+      }
+    },
     "Delete All Task Data": {
       "localizations": {
         "de": {

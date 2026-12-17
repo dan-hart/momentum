@@ -1,6 +1,326 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Voice Quick Add": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgaben per Sprache hinzufügen"
+          }
+        }
+      }
+    },
+    "Enable Voice Quick Add": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spracheingabe aktivieren"
+          }
+        }
+      }
+    },
+    "Preparing voice capture…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachaufnahme wird vorbereitet …"
+          }
+        }
+      }
+    },
+    "Ready to listen": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereit für die Spracheingabe"
+          }
+        }
+      }
+    },
+    "Set Up Voice Capture": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachaufnahme einrichten"
+          }
+        }
+      }
+    },
+    "Hold Add Task and speak. Your voice is processed on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Halte die Taste zum Hinzufügen einer Aufgabe gedrückt und sprich. Die Aufnahme wird auf diesem Gerät verarbeitet."
+          }
+        }
+      }
+    },
+    "Apple Intelligence must be available and ready on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence muss auf diesem Gerät verfügbar und betriebsbereit sein."
+          }
+        }
+      }
+    },
+    "On-device voice capture is unavailable for the current language or device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die lokale Spracherkennung ist für die aktuelle Sprache oder dieses Gerät nicht verfügbar."
+          }
+        }
+      }
+    },
+    "Allow Momentum to use the microphone in System Settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube Momentum in den Systemeinstellungen den Zugriff auf das Mikrofon."
+          }
+        }
+      }
+    },
+    "Voice capture stopped. Try again when the microphone is available.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Sprachaufnahme wurde beendet. Versuche es erneut, sobald das Mikrofon verfügbar ist."
+          }
+        }
+      }
+    },
+    "Set up voice capture in Momentum Settings to download speech support.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richte die Sprachaufnahme in den Momentum-Einstellungen ein, um die Sprachdaten zu laden."
+          }
+        }
+      }
+    },
+    "The recording reached its limit. Use the transcript to add tasks.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die maximale Aufnahmedauer wurde erreicht. Nutze die Mitschrift, um Aufgaben hinzuzufügen."
+          }
+        }
+      }
+    },
+    "No tasks were heard.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurden keine Aufgaben erkannt."
+          }
+        }
+      }
+    },
+    "Momentum couldn’t split the recording into tasks. Use the transcript to add them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentum konnte die Aufnahme nicht in Aufgaben aufteilen. Nutze die Mitschrift, um sie hinzuzufügen."
+          }
+        }
+      }
+    },
+    "Momentum couldn’t save these tasks. Check the project and tags, then try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentum konnte diese Aufgaben nicht speichern. Prüfe das Projekt und die Schlagwörter und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Starting microphone…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mikrofon wird gestartet …"
+          }
+        }
+      }
+    },
+    "Listening": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachaufnahme läuft"
+          }
+        }
+      }
+    },
+    "Adding tasks…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgaben werden hinzugefügt …"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopp"
+          }
+        }
+      }
+    },
+    "Dismiss": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        }
+      }
+    },
+    "Transcript": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitschrift"
+          }
+        }
+      }
+    },
+    "Task title": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgabentitel"
+          }
+        }
+      }
+    },
+    "Choose a project": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projekt auswählen"
+          }
+        }
+      }
+    },
+    "Check project “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projekt „%@“ prüfen"
+          }
+        }
+      }
+    },
+    "Create Tag": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlagwort erstellen"
+          }
+        }
+      }
+    },
+    "Skip Tag": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlagwort überspringen"
+          }
+        }
+      }
+    },
+    "Choose a tag for “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlagwort für „%@“ auswählen"
+          }
+        }
+      }
+    },
+    "Remove Task": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgabe entfernen"
+          }
+        }
+      }
+    },
+    "Add Draft": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf hinzufügen"
+          }
+        }
+      }
+    },
+    "Review Tasks": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgaben prüfen"
+          }
+        }
+      }
+    },
+    "Add Tasks": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgaben hinzufügen"
+          }
+        }
+      }
+    },
+    "Remove “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ entfernen"
+          }
+        }
+      }
+    },
     "Open link in title": {
       "localizations": {
         "de": {

@@ -8,6 +8,20 @@ import UIKit
 import XCTest
 
 @MainActor final class ViewRenderingTests: XCTestCase {
+    func testVoiceQuickAddSettingsStartOptedOut() async throws {
+        let name = "momentum-voice-settings-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let mounted = try HostingFixture.mount(
+            Form { VoiceQuickAddSettings() }, defaults: defaults, defaultsName: name
+        )
+        defer { mounted.unmount() }
+        try await mounted.wait(until: "Voice Quick Add settings") {
+            mounted.hasAccessibilityElement(label: "Enable Voice Quick Add")
+        }
+        XCTAssertFalse(defaults.bool(forKey: VoiceQuickAdd.preferenceKey))
+        XCTAssertFalse(mounted.hasAccessibilityElement(label: "Set Up Voice Capture"))
+    }
+
     func testAccomplishmentsRendersAPopulatedDayChart() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

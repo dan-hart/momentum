@@ -105,6 +105,7 @@ struct SettingsScreen: View {
         case "sync": SyncSettings(state: model.sync)
         case "data": BackupSettings()
         case "integrations": Form {
+            VoiceQuickAddSettings()
             NavigationLink { RemindersSettings() } label: { SettingsLabel("Apple Reminders", symbol: "checklist", subtitle: "Import from a reminders list") }.settingsTarget("integrations.reminders-import")
             if model.platformCapabilities.showsKeyboardShortcuts {
                 NavigationLink { KeyboardSettings() } label: { SettingsLabel("Keyboard Shortcuts", symbol: "keyboard") }.settingsTarget("integrations.shortcuts")

@@ -69,7 +69,7 @@ pub fn settings_directory() -> Vec<SettingsDestination> {
         ("integrations", "count", &[Linux][..]),
         ("integrations", "dock menu-bar", &[Macos][..]),
         ("integrations", "system-search", &[Macos, Ios, Android][..]),
-        ("integrations", "reminders-import", apple),
+        ("integrations", "reminders-import voice-quick-add", apple),
         ("updates", "check automatic restart", desktop),
         ("about", "app source issues license acknowledgments", all),
     ] {
