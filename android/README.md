@@ -166,7 +166,7 @@ verification. A local APK demonstrates neither F-Droid admission nor bit-for-bit
 reproducibility. No F-Droid or Google Play release has been requested.
 
 Momentum sources retain GPL-3.0-or-later. The linked LibreSync source is
-AGPL-3.0-only; preserve its [license](../libresync-src/LICENSE) and corresponding
+AGPL-3.0-only; preserve its [license](https://github.com/dan-hart/LibreSync/blob/839c98c0386ee6a5b8ba2f298de48fa0bf2dacaa/LICENSE) and corresponding
 source when distributing. AndroidX is Apache-2.0, Kotlin/coroutines are Apache-2.0,
 UniFFI is MPL-2.0, and JNA is dual LGPL-2.1-or-later/Apache-2.0 (Apache option).
 [Third-party notices](THIRD_PARTY_NOTICES.md) link the upstream sources/licenses.
