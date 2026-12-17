@@ -2,6 +2,15 @@
 
 ## 2026-12-17 Release preflight
 
+- Apple validated iOS and universal macOS 0.5.0 (509) from `c5723c2` and
+  reported both in beta testing for Internal Testers. Read back both sets of
+  English test notes. The existing public v0.5.0 tag remains at `331a1f5`.
+- At `d4d92d6`, two [Linux CI attempts](https://github.com/dan-hart/momentum/actions/runs/50011984405)
+  failed updating the preinstalled GNOME SDK with an invalid cross-device link
+  before compilation. Use an anonymous volume for the system Flatpak installation
+  during CI and bundle creation. The signed publisher uses a user installation.
+  Verify the hosted matrix before publishing new binaries.
+
 - Clean CI lacked the optional LibreSync source checkout. Linking the pinned
   upstream license in the Android guide fixed the [Drift job](https://github.com/dan-hart/momentum/actions/runs/50010611492/job/154159058254).
 - At `c5723c2`, opt-in nearby tests passed on macOS and the mobile hostless

@@ -147,7 +147,9 @@ jobs:
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
-      options: --privileged
+      # Flatpak updates the preinstalled SDK by renaming directories. Keep
+      # those writes off the image overlay, where rename can fail with EXDEV.
+      options: --privileged --volume /var/lib/flatpak
     steps:
       - uses: actions/checkout@v4
         with:

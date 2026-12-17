@@ -228,7 +228,7 @@ sig = "55b6baddfa015672"
 [[bindings]]
 doc = "docs/drift.md"
 target = ".github/workflows/ci.yml"
-sig = "24eb4939d7704f11"
+sig = "1be01e9f6ec4415b"
 
 [[bindings]]
 doc = "docs/drift.md"
