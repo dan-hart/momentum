@@ -1,5 +1,15 @@
 # Momentum progress and handoff
 
+## 2026-12-17 Momentum 0.5.1 candidate
+
+- Cut from `task/0.5.0` after `37a8db9`. [Linux CI](https://github.com/dan-hart/momentum/actions/runs/50013090361)
+  passed all four Flatpak jobs. [Mac CI](https://github.com/dan-hart/momentum/actions/runs/50013090421)
+  passed on retry after runner capacity delayed the job. The [Android source build](https://github.com/dan-hart/momentum/actions/runs/50010611571)
+  passed before the Apple and workflow fixes. The release workflow retests the tag.
+- Include the F-090 audio fix and B-214 through B-218. Public desktop builds
+  use the version-derived build 501. Internal iOS and macOS archives override
+  the build number to 510 to follow 0.5.0 (509). Keep the 0.5.0 tag intact.
+
 ## 2026-12-17 Release preflight
 
 - Apple validated iOS and universal macOS 0.5.0 (509) from `c5723c2` and

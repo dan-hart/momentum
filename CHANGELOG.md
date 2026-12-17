@@ -6,6 +6,18 @@ All notable changes to Momentum are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-17
+
+### Added
+- Use Voice Quick Add on supported iPhones, iPads and Macs to turn speech into tasks on device. Review uncertain destinations and undo the batch together.
+- Open web links from saved task titles and notes.
+- Create tasks that repeat every few days with `mo task create --due YYYY-MM-DD --repeat-every-days N`.
+
+### Fixed
+- Keep tasks added from the command line when Nextcloud sync starts before the desktop app notices a change.
+- Undo newly added tasks cleanly even after moving them to another project.
+- Align recurring previews with ordinary tasks in Coming Up and make the schedule action easier to tap.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

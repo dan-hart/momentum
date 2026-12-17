@@ -4973,3 +4973,31 @@ msgstr ""
 #: crates/app/src/task_form.rs:389
 msgid "Could not open link"
 msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Open task links, plan repeating work and keep command-line edits in sync."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Use Voice Quick Add on supported iPhones, iPads and Macs to turn speech into tasks on device. Review uncertain destinations and undo the batch together."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Open web links from saved task titles and notes."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Create tasks that repeat every few days with mo task create --due YYYY-MM-DD --repeat-every-days N."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Keep tasks added from the command line when Nextcloud sync starts before the desktop app notices a change."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Undo newly added tasks cleanly even after moving them to another project."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Align recurring previews with ordinary tasks in Coming Up and make the schedule action easier to tap."
+msgstr ""

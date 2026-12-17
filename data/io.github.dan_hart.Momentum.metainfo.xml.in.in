@@ -19,19 +19,19 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/dan-hart/momentum/v0.5.0/data/resources/screenshots/today.png</image>
+      <image>https://raw.githubusercontent.com/dan-hart/momentum/v0.5.1/data/resources/screenshots/today.png</image>
       <caption>Today view with projects and tags in the sidebar</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/dan-hart/momentum/v0.5.0/data/resources/screenshots/coming-up.png</image>
+      <image>https://raw.githubusercontent.com/dan-hart/momentum/v0.5.1/data/resources/screenshots/coming-up.png</image>
       <caption>Coming Up: the next days grouped by day</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/dan-hart/momentum/v0.5.0/data/resources/screenshots/new-task.png</image>
+      <image>https://raw.githubusercontent.com/dan-hart/momentum/v0.5.1/data/resources/screenshots/new-task.png</image>
       <caption>Creating a task with a due day, time, reminder, estimate and tags</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/dan-hart/momentum/v0.5.0/data/resources/screenshots/devices.png</image>
+      <image>https://raw.githubusercontent.com/dan-hart/momentum/v0.5.1/data/resources/screenshots/devices.png</image>
       <caption>Sync with nearby devices: link once with a pairing code, no server needed</caption>
     </screenshot>
   </screenshots>
@@ -41,6 +41,19 @@
   <url type="translate">https://github.com/dan-hart/momentum/tree/main/po</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.5.1" date="2026-12-17">
+      <description>
+        <p>Open task links, plan repeating work and keep command-line edits in sync.</p>
+        <ul>
+          <li>Use Voice Quick Add on supported iPhones, iPads and Macs to turn speech into tasks on device. Review uncertain destinations and undo the batch together.</li>
+          <li>Open web links from saved task titles and notes.</li>
+          <li>Create tasks that repeat every few days with mo task create --due YYYY-MM-DD --repeat-every-days N.</li>
+          <li>Keep tasks added from the command line when Nextcloud sync starts before the desktop app notices a change.</li>
+          <li>Undo newly added tasks cleanly even after moving them to another project.</li>
+          <li>Align recurring previews with ordinary tasks in Coming Up and make the schedule action easier to tap.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-06">
       <description>
         <p>Faster sync, verified backups, Accomplishments charts, and more desktop command-line controls.</p>
