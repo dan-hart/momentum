@@ -8,6 +8,21 @@ A stale [Drift binding](drift.md) prompts review and does not establish a defect
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-219 — Holding Add Task opens the manual editor on iOS
+
+- F-090 / MVP-028. With Voice Quick Add enabled and standard text size,
+  holding the floating Add Task button opened New Task instead of starting voice
+  capture. Reproduced on an isolated iPhone 17 Pro simulator running iOS 26.5 at
+  `2e76ed1`. The iOS SwiftUI button and its attached hold competed for the same
+  touch.
+- The opted-in button uses one UIKit touch control for both interactions. A
+  recognized long press cancels its normal touch-up, while an ordinary tap
+  opens the manual editor. The SwiftUI button remains the accessible control.
+  Large Content Viewer, the Voice Quick Add menu and accessibility action
+  stay available at accessibility sizes. macOS behavior is unchanged.
+- The same simulator hold now reaches the voice subsystem without opening
+  New Task, and a tap opens New Task. Live speech needs an eligible iPhone.
+
 ## B-218 Voice conversion fails to compile with Xcode 26.6
 
 - High, release blocking. The [hosted Mac job](https://github.com/dan-hart/momentum/actions/runs/50009820811)

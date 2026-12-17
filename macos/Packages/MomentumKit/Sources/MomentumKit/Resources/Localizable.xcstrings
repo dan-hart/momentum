@@ -141,12 +141,12 @@
         }
       }
     },
-    "Momentum couldn’t save these tasks. Check the project and tags, then try again.": {
+    "Momentum couldn’t save these tasks. Try again or copy the transcript.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Momentum konnte diese Aufgaben nicht speichern. Prüfe das Projekt und die Schlagwörter und versuche es erneut."
+            "value": "Momentum konnte diese Aufgaben nicht speichern. Versuche es erneut oder kopiere die Mitschrift."
           }
         }
       }

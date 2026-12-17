@@ -45,14 +45,11 @@ public final class VoiceQuickAdd {
         }
     }
 
-    enum Phase { case idle, starting, listening, processing, reviewing, failed }
+    enum Phase { case idle, starting, listening, processing, failed }
     private(set) var phase = Phase.idle
     private(set) var transcript = ""
     private(set) var readyCount = 0
     private(set) var failure: VoiceCaptureError?
-    var drafts: [VoiceTaskDraft] = []
-    var reviewPresented = false
-    private(set) var destination: Destination?
     private var context: (@MainActor () async -> Destination?)?
     private var commit: (@MainActor ([TaskDraft], MomentumCore.View) async throws -> Void)?
     private var recording: VoiceTranscription?
@@ -130,75 +127,54 @@ public final class VoiceQuickAdd {
             let text = try await recording.finish()
             guard isCurrent(generation) else { return }
             self.recording = nil
-            guard !text.isEmpty else { fail(.empty); return }
-            transcript = text
-            guard let destination = await context?(), isCurrent(generation) else {
-                if isCurrent(generation) { fail(.save) }
-                return
-            }
-            self.destination = destination
-            if reachedLimit || text.utf8.count > 4_000 {
-                review([], reason: .limit)
-                return
-            }
-            do {
-                let drafts = try await VoiceTaskExtraction.drafts(
+            guard let context, let commit else { fail(.save); return }
+            await processTranscript(text, reachedLimit: reachedLimit, context: context, extract: { text, destination in
+                try await VoiceTaskExtraction.drafts(
                     text, projects: destination.projects, tags: destination.tags, defaultProject: destination.defaultProject
                 )
-                guard isCurrent(generation) else { return }
-                guard !drafts.isEmpty else { fail(.empty); return }
-                self.drafts = drafts
-                if drafts.allSatisfy(\.canSave) { await save() }
-                else { review(drafts) }
-            } catch {
-                if isCurrent(generation) { review([], reason: .extraction) }
-            }
+            }, commit: commit)
         } catch {
             if isCurrent(generation) { fail(.microphone) }
         }
     }
 
-    func save() async {
-        guard !saving, let destination, let commit, !drafts.isEmpty, drafts.allSatisfy(\.canSave) else { return }
+    // Keep the parser and the one transactional write independently testable without a mic.
+    func processTranscript(
+        _ text: String,
+        reachedLimit: Bool,
+        context: @MainActor () async -> Destination?,
+        extract: @MainActor (String, Destination) async throws -> [VoiceTaskDraft],
+        commit: @MainActor ([TaskDraft], MomentumCore.View) async throws -> Void
+    ) async {
+        guard !saving else { return }
+        let generation = generation
+        phase = .processing
+        transcript = text
+        guard !text.isEmpty else { fail(.empty); return }
+        guard !reachedLimit, text.utf8.count <= 4_000 else { fail(.limit, keepingTranscript: true); return }
+        guard let destination = await context(), isCurrent(generation) else {
+            if isCurrent(generation) { fail(.save, keepingTranscript: true) }
+            return
+        }
+        let drafts: [VoiceTaskDraft]
+        do {
+            drafts = try await extract(text, destination)
+        } catch {
+            if isCurrent(generation) { fail(.extraction, keepingTranscript: true) }
+            return
+        }
+        guard isCurrent(generation) else { return }
+        let batch = drafts.filter(\.canSave).map { $0.coreDraft(in: destination.view) }
+        guard !batch.isEmpty else { fail(.empty, keepingTranscript: true); return }
         saving = true
         do {
-            try await commit(drafts.map { $0.coreDraft(in: destination.view) }, destination.view)
+            try await commit(batch, destination.view)
             saving = false
             cancel()
         } catch {
-            if let current = await context?() {
-                let currentTagIDs = Set(current.tags.map(\.id))
-                self.destination = current
-                for index in drafts.indices {
-                    if !current.projects.contains(where: { $0.id == drafts[index].projectID }) {
-                        drafts[index].projectID = ""
-                    }
-                    let removed = drafts[index].tagIDs.subtracting(currentTagIDs)
-                    let missingNames = destination.tags.filter { removed.contains($0.id) }.map(\.title)
-                    for name in missingNames where !drafts[index].unresolvedTags.contains(name) {
-                        drafts[index].unresolvedTags.append(name)
-                    }
-                    drafts[index].tagIDs.formIntersection(currentTagIDs)
-                }
-            }
             saving = false
-            review(drafts, reason: .save)
+            fail(.save, keepingTranscript: true)
         }
-    }
-
-    private func review(_ drafts: [VoiceTaskDraft], reason: VoiceCaptureError? = nil) {
-        self.drafts = drafts
-        failure = reason
-        phase = .reviewing
-        reviewPresented = true
-    }
-
-    func addDraft() {
-        guard let destination else { return }
-        drafts.append(VoiceTaskDraft(
-            SpokenTask(title: "", project: "", explicitTags: [], suggestedTags: []),
-            projects: destination.projects, tags: destination.tags, defaultProject: destination.defaultProject
-        ))
     }
 
     public func cancel() {
@@ -210,22 +186,21 @@ public final class VoiceQuickAdd {
         deadline = nil
         recording?.cancel()
         recording = nil
-        destination = nil
         context = nil
         commit = nil
-        drafts = []
         transcript = ""
         failure = nil
         phase = .idle
-        reviewPresented = false
     }
 
     func audioConfigurationChanged(_ object: Any?) {
         if phase == .listening && recording?.ownsAudioEngine(object) == true { fail(.microphone) }
     }
 
-    private func fail(_ error: VoiceCaptureError) {
+    private func fail(_ error: VoiceCaptureError, keepingTranscript: Bool = false) {
+        let capturedText = keepingTranscript ? transcript : ""
         cancel()
+        transcript = capturedText
         failure = error
         phase = .failed
     }

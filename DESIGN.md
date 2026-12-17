@@ -47,6 +47,9 @@ and [0.5.0 distribution handoff](docs/PROGRESS.md#2026-12-06-momentum-050-releas
   current list supply the applicable project, date, or tag when the shared
   engine supports it. Make the title the first editing priority, and keep
   unfinished input available when saving fails.
+- Voice Quick Add saves recognized tasks as a single undoable batch after release.
+  Keep in-progress status inline; don't interrupt successful capture with a review
+  screen. If extraction or saving fails, leave selectable text and an inline error.
 - Make completion a direct action with immediate list feedback and an
   **Undo** affordance when the engine returns an undo batch. Distinguish
   **Archive** from **Delete** in menus, labels, and feedback. Use native

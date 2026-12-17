@@ -15,19 +15,20 @@ menu there.
 
 > For House, book the chimney sweep and order furnace filters. Tag both Maintenance.
 
-Momentum splits a request into tasks, routes them to the named existing project or
-the ordinary destination for that view, and applies explicit or relevant existing
-tags. A missing or ambiguous explicit destination opens a review. Edit the draft
-titles, select the project or tags, and explicitly choose whether to create a
-missing tag. Clear requests save automatically. **Undo** removes the created tasks
-as one batch. Tags approved during review are independent list entries.
+Momentum splits a request into separate tasks and saves them together without a
+review screen. It uses an existing project when the spoken request can be matched,
+and otherwise uses the ordinary destination for the current view. It applies exact
+spoken tag matches and relevant existing tags to each task. It uses recognizable
+dates and times for that task. Unknown or ambiguous metadata never creates a
+project or tag. **Undo** removes the saved tasks as one batch. Edit individual tasks
+afterward if a detail needs to change.
 
-Recording stops after one minute. If the utterance is too long for extraction or
-Apple Intelligence cannot split it, the review shows the transcript and lets you
-enter drafts. Cancellation discards the session. Momentum keeps audio and transcripts
-in memory during capture and review. Once Apple assets are available, processing can
-run offline. Saved tasks follow the established task and sync rules. Spoken dates
-can be retained in titles. Voice Quick Add has no reminder or recurrence controls.
+Recording stops after one minute. If the recording reaches its limit, extraction
+fails, or saving fails, nothing is written and the transcript stays available to
+select and copy until dismissed. Cancellation before saving discards the session.
+Momentum keeps audio and transcripts in memory. Once Apple assets are available,
+processing can run offline. Saved tasks follow the established task and sync rules.
+Voice Quick Add does not create reminders or recurrence rules.
 
 ## Verification
 

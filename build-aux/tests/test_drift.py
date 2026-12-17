@@ -21,6 +21,8 @@ NATIVE_TESTS = {
     "MVP-015": ("ios/", r"func(?=\s+test)"),
     "MVP-026": (("ios/", "macos/Packages/MomentumKit/"), r"func(?=\s+test)"),
     "MVP-027": ("macos/", r"@Test\s+func"),
+    "MVP-028": ("ios/", r"func(?=\s+test)"),
+    "MVP-029": ("macos/", r"@Test\s+func"),
     "MVP-016": ("android/", r"@Test\s+fun"),
 }
 
@@ -63,7 +65,7 @@ def read_map(document):
             if not re.search(rf"^\s*{signature}\s+{function}\s*\(", (ROOT / path).read_text(), re.M):
                 raise ValueError(f"{rule}: missing test {name} in {path}")
     # Retiring a baseline requirement requires an explicit change to this guard.
-    missing = {f"MVP-{i:03}" for i in range(1, 28)} - seen
+    missing = {f"MVP-{i:03}" for i in range(1, 29)} - seen
     if missing:
         raise ValueError(f"Missing requirements: {sorted(missing)}")
     return paths, suites

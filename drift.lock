@@ -157,13 +157,18 @@ sig = "48432a271719df3f"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
+target = "ios/Momentum/Design/FloatingAddTaskButton.swift"
+sig = "eaac0d2389ee7df3"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
 target = "ios/Momentum/Settings/SettingsScreen.swift"
 sig = "4f79da67f5d4ba9b"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "ios/Momentum/Tasks/TaskScreen.swift"
-sig = "79ef0758eb7e2ccb"
+sig = "7d69cd895cf028f1"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
@@ -178,7 +183,7 @@ sig = "7ac635e35b2f46d7"
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "ios/MomentumViewTests/ViewRenderingTests.swift"
-sig = "9d4217b2dd47be98"
+sig = "9bf86e0bf559fb9e"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
@@ -193,17 +198,17 @@ sig = "a75f7839d54daa3c"
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "macos/Packages/MomentumKit/Sources/MomentumKit/VoiceQuickAdd.swift"
-sig = "812743921fc1e529"
+sig = "3e5ecfb63b81250c"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "macos/Packages/MomentumKit/Sources/MomentumKit/VoiceQuickAddViews.swift"
-sig = "16788540b827e0bf"
+sig = "2aa71a712ceefc1a"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "macos/Packages/MomentumKit/Sources/MomentumKit/VoiceTaskExtraction.swift"
-sig = "1e41a4b563bb584c"
+sig = "be9c095685f461e3"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
@@ -217,8 +222,18 @@ sig = "d80963c6c7e57686"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Tests/MomentumKitTests/VoiceDirectSaveTests.swift"
+sig = "74afe59c6f40e71c"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
 target = "macos/Packages/MomentumKit/Tests/MomentumKitTests/VoiceQuickAddTests.swift"
-sig = "e0231818a2a6d939"
+sig = "c5ca526a66c10685"
+
+[[bindings]]
+doc = "BUSINESS_RULES.md"
+target = "macos/Packages/MomentumKit/Tests/MomentumKitTests/VoiceTaskExtractionTests.swift"
+sig = "cf94c768afc9a2d4"
 
 [[bindings]]
 doc = "docs/drift.md"
@@ -233,4 +248,4 @@ sig = "1be01e9f6ec4415b"
 [[bindings]]
 doc = "docs/drift.md"
 target = "build-aux/tests/test_drift.py"
-sig = "f4fc448ae441f3c2"
+sig = "d20deff9d91a25b1"

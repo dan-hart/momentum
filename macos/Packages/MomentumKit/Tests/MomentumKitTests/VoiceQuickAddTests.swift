@@ -29,15 +29,16 @@ struct VoiceQuickAddTests {
     ]
     let tags = [TagRef(id: "maintenance", title: "Maintenance", color: nil)]
 
-    @Test func missingExplicitTagsAndAmbiguousProjectsRequireReview() {
+    @Test func missingExplicitTagsAndAmbiguousProjectsUseExistingDefaults() {
         let request = SpokenTask(title: "Book sweep", project: "HOUSE",
                                  explicitTags: ["maintenance", "Chimney"], suggestedTags: [1, 999])
         let draft = VoiceTaskDraft(request, projects: projects, tags: tags, defaultProject: "inbox")
-        #expect(draft.projectID.isEmpty)
-        #expect(draft.unresolvedProject == "HOUSE")
+        #expect(draft.projectID == "inbox")
+        #expect(draft.unresolvedProject == nil)
         #expect(draft.tagIDs == ["maintenance"])
-        #expect(draft.unresolvedTags == ["Chimney"])
-        #expect(!draft.canSave)
+        #expect(draft.unresolvedTags.isEmpty)
+        #expect(draft.canSave)
+        #expect(draft.coreDraft(in: .today).newTags.isEmpty)
     }
 
     @Test func modelCannotAutoRouteToAnUnspokenProject() {
@@ -47,8 +48,9 @@ struct VoiceQuickAddTests {
         #expect(draft.projectID == "inbox")
         let unspoken = VoiceTaskDraft(request, projects: projects, tags: tags, defaultProject: "house",
                                       transcript: "Buy filters for my inboxes.")
-        #expect(unspoken.unresolvedProject == "Inbox")
-        #expect(!unspoken.canSave)
+        #expect(unspoken.projectID == "house")
+        #expect(unspoken.unresolvedProject == nil)
+        #expect(unspoken.canSave)
     }
 
     @Test func clearRoutingUsesExistingIDsAndSourceDefaults() {

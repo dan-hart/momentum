@@ -6,6 +6,12 @@ All notable changes to Momentum are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Voice Quick Add saves tasks as an undoable batch without stopping for review. It uses existing projects and tags, including exact spoken tag matches, and separates supported dates and times by task.
+
+### Fixed
+- On iPhone and iPad, holding Add Task starts Voice Quick Add without opening the regular task editor.
+
 ## [0.5.1] - 2026-12-17
 
 ### Added

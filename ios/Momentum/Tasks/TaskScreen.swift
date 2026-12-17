@@ -544,8 +544,6 @@ struct TaskScreen: SwiftUI.View {
         Group {
             if voiceEnabled {
                 floatingAddButton
-                    .modifier(VoiceHoldGesture(enabled: true, start: startVoiceQuickAdd,
-                                               stop: voice.endHold, cancel: voice.cancelHold))
                     .accessibilityAction(named: Text("Voice Quick Add"), toggleVoiceQuickAdd)
             } else {
                 floatingAddButton
@@ -556,7 +554,11 @@ struct TaskScreen: SwiftUI.View {
     }
 
     private var floatingAddButton: some SwiftUI.View {
-        FloatingAddTaskButton { if voice.allowsManualAdd { model.add(in: view) } }
+        FloatingAddTaskButton(
+            voiceHold: voiceEnabled ? .init(start: startVoiceQuickAdd, stop: voice.endHold, cancel: voice.cancelHold) : nil
+        ) {
+            if voice.allowsManualAdd { model.add(in: view) }
+        }
     }
 
     private func toggleVoiceQuickAdd() {

@@ -22,6 +22,43 @@ import XCTest
         XCTAssertFalse(mounted.hasAccessibilityElement(label: "Set Up Voice Capture"))
     }
 
+    func testFloatingAddGivesVoiceTouchControlBothTapAndHoldOnlyWhenOptedInAtStandardSizes() async throws {
+        let name = "momentum-voice-hold-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        var taps = 0
+        let hold = VoiceAddButtonInput.Hold(start: {}, stop: {}, cancel: {})
+
+        let configurations: [(VoiceAddButtonInput.Hold?, DynamicTypeSize)] = [
+            (hold, .large), (hold, .accessibility5), (nil, .large)
+        ]
+        for (voiceHold, size) in configurations {
+            let view = FloatingAddTaskButton(voiceHold: voiceHold) { taps += 1 }
+                .environment(\.dynamicTypeSize, size)
+            let mounted = try HostingFixture.mount(view, defaults: defaults, defaultsName: name)
+            defer { mounted.unmount() }
+            await mounted.settle()
+
+            func controls(in view: UIView) -> [VoiceAddButtonInput.TouchButton] {
+                let current = (view as? VoiceAddButtonInput.TouchButton).map { [$0] } ?? []
+                return current + view.subviews.flatMap { controls(in: $0) }
+            }
+
+            let touchControls = controls(in: mounted.controller.view)
+            if voiceHold != nil, !size.isAccessibilitySize {
+                let control = try XCTUnwrap(touchControls.first)
+                XCTAssertEqual(touchControls.count, 1)
+                XCTAssertFalse(control.isAccessibilityElement, "the visible SwiftUI button supplies accessibility")
+                let press = try XCTUnwrap(control.gestureRecognizers?.compactMap { $0 as? UILongPressGestureRecognizer }.first)
+                XCTAssertTrue(press.cancelsTouchesInView, "a recognized hold must not also submit a touch-up")
+                XCTAssertEqual(press.minimumPressDuration, 0.35)
+                control.sendActions(for: .touchUpInside)
+            } else {
+                XCTAssertTrue(touchControls.isEmpty, "leave the native button and Large Content Viewer alone")
+            }
+        }
+        XCTAssertEqual(taps, 1)
+    }
+
     func testAccomplishmentsRendersAPopulatedDayChart() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

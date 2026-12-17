@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Accessibility
 import AVFoundation
-import MomentumCore
 import SwiftUI
 
 public struct VoiceQuickAddSettings: SwiftUI.View {
@@ -71,7 +70,7 @@ extension VoiceCaptureError {
         case .limit: String(localized: "The recording reached its limit. Use the transcript to add tasks.", bundle: .module)
         case .empty: String(localized: "No tasks were heard.", bundle: .module)
         case .extraction: String(localized: "Momentum couldn’t split the recording into tasks. Use the transcript to add them.", bundle: .module)
-        case .save: String(localized: "Momentum couldn’t save these tasks. Check the project and tags, then try again.", bundle: .module)
+        case .save: String(localized: "Momentum couldn’t save these tasks. Try again or copy the transcript.", bundle: .module)
         }
     }
 }
@@ -90,13 +89,7 @@ public struct VoiceQuickAddSurface: ViewModifier {
     public func body(content: Content) -> some SwiftUI.View {
         content
             .safeAreaInset(edge: .top) {
-                if voice.phase != .idle && voice.phase != .reviewing { status }
-            }
-            .sheet(isPresented: $voice.reviewPresented, onDismiss: {
-                if voice.phase == .reviewing { voice.cancel() }
-            }) {
-                VoiceDraftReview(voice: voice)
-                    .interactiveDismissDisabled(voice.saving)
+                if voice.phase != .idle { status }
             }
             .onChange(of: voice.phase) { _, phase in
                 if phase == .processing {
@@ -132,12 +125,21 @@ public struct VoiceQuickAddSurface: ViewModifier {
                 ProgressView(String(localized: "Adding tasks…", bundle: .module))
             case .failed:
                 if let failure = voice.failure { Text(failure.message) }
-            case .idle, .reviewing:
+            case .idle:
                 EmptyView()
             }
             if !voice.transcript.isEmpty {
-                Text(voice.transcript).lineLimit(3)
+                if voice.phase == .failed {
+                    ScrollView {
+                        Text(voice.transcript).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 112)
                     .foregroundStyle(.secondary)
+                } else {
+                    Text(voice.transcript).lineLimit(3)
+                        .foregroundStyle(.secondary)
+                }
             }
             HStack {
                 if voice.phase == .listening {
@@ -153,97 +155,5 @@ public struct VoiceQuickAddSurface: ViewModifier {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(.regularMaterial)
-    }
-}
-
-private struct VoiceDraftReview: SwiftUI.View {
-    @Bindable var voice: VoiceQuickAdd
-
-    var body: some SwiftUI.View {
-        NavigationStack {
-            Form {
-                if let failure = voice.failure { Text(failure.message) }
-                if !voice.transcript.isEmpty {
-                    DisclosureGroup {
-                        Text(voice.transcript).textSelection(.enabled)
-                    } label: {
-                        Text("Transcript", bundle: .module)
-                    }
-                }
-                ForEach($voice.drafts) { $draft in
-                    Section {
-                        TextField(String(localized: "Task title", bundle: .module), text: $draft.title)
-                        Picker(String(localized: "Project", bundle: .module), selection: $draft.projectID) {
-                            Text("Choose a project", bundle: .module).tag("")
-                            ForEach(voice.destination?.projects ?? [], id: \.id) { project in
-                                Text(project.title).tag(project.id)
-                            }
-                        }
-                        .onChange(of: draft.projectID) { _, value in if !value.isEmpty { draft.unresolvedProject = nil } }
-                        if let project = draft.unresolvedProject {
-                            Text("Check project “\(project)”", bundle: .module)
-                                .foregroundStyle(.secondary)
-                        }
-                        tagMenu($draft)
-                        ForEach(draft.unresolvedTags, id: \.self) { name in
-                            Menu {
-                                ForEach(voice.destination?.tags ?? [], id: \.id) { tag in
-                                    Button(tag.title) {
-                                        draft.tagIDs.insert(tag.id)
-                                        draft.unresolvedTags.removeAll { $0 == name }
-                                    }
-                                }
-                                Button(String(localized: "Create Tag", bundle: .module)) {
-                                    draft.newTags.insert(name)
-                                    draft.unresolvedTags.removeAll { $0 == name }
-                                }
-                                Button(String(localized: "Skip Tag", bundle: .module)) {
-                                    draft.unresolvedTags.removeAll { $0 == name }
-                                }
-                            } label: {
-                                Text("Choose a tag for “\(name)”", bundle: .module)
-                            }
-                        }
-                        Button(String(localized: "Remove Task", bundle: .module), role: .destructive) {
-                            voice.drafts.removeAll { $0.id == draft.id }
-                        }
-                    }
-                }
-                Button(String(localized: "Add Draft", bundle: .module)) { voice.addDraft() }
-            }
-            #if os(macOS)
-            .formStyle(.grouped)
-            .frame(minWidth: 460, idealWidth: 520, minHeight: 340)
-            #endif
-            .disabled(voice.saving)
-            .navigationTitle(Text("Review Tasks", bundle: .module))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel", bundle: .module)) { voice.cancel() }.disabled(voice.saving)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Add Tasks", bundle: .module)) { Task { await voice.save() } }
-                        .disabled(voice.saving || voice.drafts.isEmpty || !voice.drafts.allSatisfy(\.canSave))
-                }
-            }
-        }
-    }
-
-    private func tagMenu(_ draft: Binding<VoiceTaskDraft>) -> some SwiftUI.View {
-        let selected = (voice.destination?.tags ?? []).filter { draft.wrappedValue.tagIDs.contains($0.id) }
-            .map(\.title) + draft.wrappedValue.newTags.sorted()
-        return Menu {
-            ForEach(voice.destination?.tags ?? [], id: \.id) { tag in
-                Toggle(tag.title, isOn: Binding(get: { draft.wrappedValue.tagIDs.contains(tag.id) }, set: { included in
-                    if included { draft.wrappedValue.tagIDs.insert(tag.id) }
-                    else { draft.wrappedValue.tagIDs.remove(tag.id) }
-                }))
-            }
-            ForEach(draft.wrappedValue.newTags.sorted(), id: \.self) { name in
-                Button(String(localized: "Remove “\(name)”", bundle: .module)) { draft.wrappedValue.newTags.remove(name) }
-            }
-        } label: {
-            if selected.isEmpty { Text("Tags", bundle: .module) } else { Text(selected.joined(separator: ", ")) }
-        }
     }
 }

@@ -1,5 +1,30 @@
 # Momentum progress and handoff
 
+## 2026-12-17 Voice Quick Add saves directly (F-090 / MVP-027–029)
+
+- Continue the 0.5.1 release from the full previous release-branch history.
+  Keep the iOS hold fix with the direct-save changes; Apple clients share the
+  extraction and save controller.
+- Resolve exact per-task tags, existing projects, and supported date and clock
+  phrases without a review step. Unknown metadata does not create taxonomy;
+  unsupported timing stays as text. The same transaction and Undo cover the
+  entire capture. Save and extraction failures keep an in-memory transcript.
+- Three controller tests, twelve parser/capture tests (including live local
+  English/German grouping and independent task schedules), two Rust batch/Undo
+  tests, twelve iPhone simulator integration/view tests, and the six Drift map
+  checks passed locally. Physical iPhone speech capture remains a
+  separate acceptance check.
+
+## 2026-12-17 iOS Add Task hold (F-090 / B-219)
+
+- In an isolated iPhone 17 Pro / iOS 26.5 simulator, a 1.3-second hold selected
+  New Task on `2e76ed1`. On the local patch it reached Voice Quick Add, which
+  visibly reported the simulator's speech availability limit, and a separate
+  short tap still opened New Task. No real tasks, device settings, or sync
+  configuration changed. The three focused iOS view tests and all six rule-map
+  checks passed; Drift checked 103 documents with none stale. Live recognition
+  and recording remain unverified.
+
 ## 2026-12-17 Momentum 0.5.1 candidate
 
 - Cut from `task/0.5.0` after `37a8db9`. [Linux CI](https://github.com/dan-hart/momentum/actions/runs/50013090361)
