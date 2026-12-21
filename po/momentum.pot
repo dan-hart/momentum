@@ -5001,3 +5001,27 @@ msgstr ""
 #: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
 msgid "Align recurring previews with ordinary tasks in Coming Up and make the schedule action easier to tap."
 msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Show a new code"
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Link by IP address"
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "This device’s addresses"
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Check the address and the other device’s code, then try again."
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Use the other device’s LAN or Tailscale address. Include the port if shown."
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "IP address"
+msgstr ""

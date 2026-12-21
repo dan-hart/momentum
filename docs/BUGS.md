@@ -8,6 +8,47 @@ A stale [Drift binding](drift.md) prompts review and does not establish a defect
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-220 LibreSync pairing and return edits
+
+**High · F-026, F-028, F-077 · MVP-011/012 · Implemented on Linux, macOS, iOS and Android.**
+Reproduced with isolated peers on the shared transport. Open pairing on both
+peers, link by code, then edit on the receiving peer with discovery unavailable.
+Both lists should refresh and edits should arrive automatically. The listener
+could lack a usable return address. A third device joining an existing pair
+could also break subsequent encrypted exchanges between the original two.
+
+The listener did not report an accepted inbound link, and adopting each
+initiator's key replaced the existing group's key. The transport now reports
+the pinned peer, keeps the established group key and saves links before
+reporting success. Inbound checks consume a valid local code once, separately
+from any code typed for an outbound request. The shared scheduler tries saved
+routes before discovery and coalesces rapid edits. All four native flows now
+provide a direct address fallback and code recovery.
+
+2026-12-19 automated evidence on local `559c2d7` changes includes
+`pairing_window_gates_approval_and_links_persist`, `link_exchange_and_bootstrap`,
+`direct_pairing_automatically_returns_edits_without_a_reader_poll`, the
+[two-host runner](../build-aux/test-libresync-network.py) and Android emulator
+reopen. Both nonstandard listener ports without multicast require explicit
+routes. Live tailnet and physical cross-platform acceptance remain open.
+
+## B-221 LibreSync listener can hang on stop
+
+**High · F-026 · Implemented on Linux, macOS, iOS and Android.**
+Reproduced on macOS on 2026-12-19 in a repeat of
+`swiftBridgePairsAndRefreshesTasksInBothDirections` after successful edits and
+unlink. Stop should release the port promptly. A sample showed the caller
+joining a listener blocked in accept. A second empty connection released it.
+The shared transport attempted one wake and immediately dropped the socket,
+then joined indefinitely. It now checks the stop flag before accept, holds the
+wake socket until exit, retries missed wakes and bounds the wait.
+
+The local 0.5.1 fix passed ten complete Mac cycles and twelve idle listener
+start/stop/rebind iterations in `stopping_an_idle_listener_releases_its_port_without_another_peer`.
+Other platforms share the path. The original stall was intermittent and has
+not been reproduced separately there. Physical sleep and network changes
+remain unverified.
+
 ## B-219 — Holding Add Task opens the manual editor on iOS
 
 - F-090 / MVP-028. With Voice Quick Add enabled and standard text size,

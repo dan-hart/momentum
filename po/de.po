@@ -5207,3 +5207,27 @@ msgstr "Das Hinzufügen von Aufgaben auch nach dem Verschieben in ein anderes Pr
 #: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
 msgid "Align recurring previews with ordinary tasks in Coming Up and make the schedule action easier to tap."
 msgstr "Die Vorschau wiederkehrender Aufgaben ist in der Vorschauansicht an den übrigen Aufgaben ausgerichtet. Die Schaltfläche zum Bearbeiten des Zeitplans lässt sich leichter antippen."
+
+#: crates/app/src/p2p.rs
+msgid "Show a new code"
+msgstr "Neuen Code anzeigen"
+
+#: crates/app/src/p2p.rs
+msgid "Link by IP address"
+msgstr "Über IP-Adresse koppeln"
+
+#: crates/app/src/p2p.rs
+msgid "This device’s addresses"
+msgstr "Adressen dieses Geräts"
+
+#: crates/app/src/p2p.rs
+msgid "Check the address and the other device’s code, then try again."
+msgstr "Prüfe die Adresse und den Code des anderen Geräts und versuche es erneut."
+
+#: crates/app/src/p2p.rs
+msgid "Use the other device’s LAN or Tailscale address. Include the port if shown."
+msgstr "Gib die LAN- oder Tailscale-Adresse des anderen Geräts ein. Ergänze den Port, falls angezeigt."
+
+#: crates/app/src/p2p.rs
+msgid "IP address"
+msgstr "IP-Adresse"

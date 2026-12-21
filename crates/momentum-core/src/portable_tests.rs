@@ -269,8 +269,8 @@ fn invalid_included_settings_never_replace_tasks_or_opaque_legacy_config() {
 }
 #[allow(dead_code)]
 #[path = "../../momentum-sync/src/mock_dav.rs"]
-mod mock_dav;
-fn nextcloud(d: &mock_dav::MockDav) -> NextcloudSettings {
+pub(crate) mod mock_dav;
+pub(crate) fn nextcloud(d: &mock_dav::MockDav) -> NextcloudSettings {
     NextcloudSettings {
         optimized: false,
         server_url: d.url.clone(),

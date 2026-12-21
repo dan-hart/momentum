@@ -308,22 +308,42 @@ fn pairing_window_gates_approval_and_links_persist() {
     let h = Handler::new(identity.clone(), Box::new(keys), dir.path());
     let peer = Identity::new("peer", APP_ID, "laptop");
     assert!(
-        !h.approve_link_with_fingerprint(&peer, "fp").unwrap(),
+        !h.approve_pairing(&peer, "fp", Some("123456"), &h.app_key().unwrap())
+            .unwrap(),
         "closed window refuses"
     );
     assert!(h.pairing_secret().is_none());
     *h.pairing.lock().unwrap() = Some(("123456".into(), Instant::now() + PAIRING_WINDOW));
     assert_eq!(h.pairing_secret().as_deref(), Some("123456"));
-    assert!(h.approve_link_with_fingerprint(&peer, "fp").unwrap());
+    *h.entered.lock().unwrap() = Some("999999".into());
+    assert!(!h
+        .approve_pairing(&peer, "fp", Some("999999"), &h.app_key().unwrap())
+        .unwrap());
+    *h.entered.lock().unwrap() = None;
+    std::fs::create_dir(dir.path().join("devices.tmp")).unwrap();
+    assert!(h
+        .approve_pairing(&peer, "fp", Some("123456"), &h.app_key().unwrap())
+        .is_err());
+    assert!(!h.is_linked(&peer));
+    std::fs::remove_dir(dir.path().join("devices.tmp")).unwrap();
+    assert!(h
+        .approve_pairing(&peer, "fp", Some("123456"), &h.app_key().unwrap())
+        .unwrap());
     assert!(h.is_linked(&peer) && h.is_linked_with_fingerprint(&peer, "fp"));
+    assert!(h.pairing_secret().is_none(), "a successful link consumes the code");
     assert!(
         !h.is_linked_with_fingerprint(&peer, "other"),
         "a changed certificate is not trusted"
     );
     *h.pairing.lock().unwrap() = Some(("123456".into(), Instant::now() - std::time::Duration::from_secs(1)));
     assert!(
-        !h.approve_link_with_fingerprint(&Identity::new("late", APP_ID, "x"), "fp")
-            .unwrap(),
+        !h.approve_pairing(
+            &Identity::new("late", APP_ID, "x"),
+            "fp",
+            Some("123456"),
+            &h.app_key().unwrap()
+        )
+        .unwrap(),
         "expired window"
     );
     // An outgoing link's typed code takes precedence over our own code.
@@ -406,11 +426,13 @@ fn shutdown_cancels_a_stalled_sync_all_socket() {
         arrived_tx.send(()).unwrap();
         let _ = released.recv_timeout(Duration::from_secs(10));
     });
-    node.handler.remember(
-        &Identity::new("stalled-peer", APP_ID, "Fixture"),
-        &"a".repeat(64),
-        Some(address),
-    );
+    node.handler
+        .remember(
+            &Identity::new("stalled-peer", APP_ID, "Fixture"),
+            &"a".repeat(64),
+            Some(address),
+        )
+        .unwrap();
     node.sync_all().unwrap();
     arrived.recv_timeout(Duration::from_secs(8)).unwrap();
     let start = Instant::now();
@@ -441,12 +463,14 @@ fn benchmark_linked_peer_exchange() {
     let receiver = node("benchmark-receiver");
     let sender = node("benchmark-sender");
     let address = ([127, 0, 0, 1], receiver.listen_addr().port()).into();
-    let code = receiver.begin_pairing();
+    let code = receiver.begin_pairing().unwrap();
     let journal = receiver.journal.clone();
     let journal_path = receiver.journal_path.clone();
     // Use the paired loopback address consistently across hosts and simulators.
     // The reference still runs its normal discovery window before trying that address.
-    receiver._advertiser.shutdown().unwrap();
+    if let Some(advertiser) = receiver._advertiser {
+        advertiser.shutdown().unwrap();
+    }
     sender.link(address, &code).unwrap();
     let events = sender.events();
     let wait_for = |matches: &dyn Fn(&Event) -> bool| {
@@ -466,7 +490,7 @@ fn benchmark_linked_peer_exchange() {
     else {
         panic!("pairing failed: {result:?}");
     };
-    sender.link_finished(Some(&device));
+    sender.link_finished(Some(&device)).unwrap();
 
     let mut samples = Vec::new();
     for sample in 0..6 {

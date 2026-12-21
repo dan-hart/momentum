@@ -225,18 +225,58 @@ import java.time.format.FormatStyle
         if(settings.provider == SyncProvider.LibreSync) {
             SettingHeading(R.string.libresync)
             Text(stringResource(R.string.nearby_foreground), style = MaterialTheme.typography.bodyMedium)
-            Button({ discovery = !discovery; platform.pairing(discovery) }, Modifier.fillMaxWidth()) { Text(stringResource(if(discovery) R.string.close else R.string.nearby)) }
-            status.pairingCode?.let { Text(stringResource(R.string.pairing_code, it), style = MaterialTheme.typography.titleLarge) }
-            SettingHeading(R.string.nearby)
+            var manual by remember { mutableStateOf(false) }
+            var selectedName by remember { mutableStateOf("") }
+            LaunchedEffect(status.pairingCode) {
+                if (status.pairingCode != null) {
+                    kotlinx.coroutines.delay(300_000)
+                    platform.pairing(false)
+                }
+                discovery = false
+                address = ""
+                code = ""
+                manual = false
+                selectedName = ""
+            }
+            if (Build.VERSION.SDK_INT >= 37 && context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != PackageManager.PERMISSION_GRANTED) {
+                OutlinedButton({ permission.launch("android.permission.ACCESS_LOCAL_NETWORK") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.allow_local_network)) }
+            } else Button({
+                discovery = !discovery
+                platform.pairing(discovery)
+            }, Modifier.fillMaxWidth()) { Text(stringResource(if(discovery) R.string.close else R.string.nearby)) }
+            status.pairingCode?.let { ownCode ->
+                Text(stringResource(R.string.pairing_code, ownCode.chunked(3).joinToString(" ")), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.pair_hint))
+                if (status.discovered.isEmpty()) Text(stringResource(R.string.pair_search))
+                status.discovered.forEach { device ->
+                    OutlinedButton({
+                        manual = false
+                        address = device.address.orEmpty()
+                        selectedName = device.name
+                        code = ""
+                    }, Modifier.fillMaxWidth(), enabled = device.address != null) { Text(device.name) }
+                }
+                TextButton({ manual = !manual; address = ""; code = ""; selectedName = "" }) { Text(stringResource(R.string.pair_manual)) }
+                if (manual) {
+                    Text(stringResource(R.string.pair_address_hint))
+                    status.nearbyAddresses.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                    OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.device_address)) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                } else if (selectedName.isNotEmpty()) Text(stringResource(R.string.pair_with, selectedName))
+                if (manual || address.isNotEmpty()) {
+                    OutlinedTextField(code, { code = it.filterNot(Char::isWhitespace) },
+                        label = { Text(stringResource(R.string.pair_code)) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth())
+                    Button({ scope.launch { platform.link(address.trim(), code); vm.refresh() } },
+                        enabled = address.isNotBlank() && code.matches(Regex("[0-9]{6}")),
+                        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.link)) }
+                }
+            }
+            if (status.devices.isNotEmpty()) SettingHeading(R.string.pair_linked)
             status.devices.forEach { device -> ListItem(headlineContent = { Text(device.name) }, trailingContent = {
                 TextButton({ unlink = device.deviceId }) { Text(stringResource(R.string.unlink)) }
             }) }
-            if(discovery) {
-                status.discovered.forEach { device -> TextButton({ address = device.address.orEmpty() }) { Text(device.name) } }
-                OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.device_address)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(code, { code = it }, label = { Text(stringResource(R.string.pair_code)) }, modifier = Modifier.fillMaxWidth())
-                Button({ scope.launch { platform.link(address.trim(), code.trim()); vm.refresh() } }, enabled = address.isNotBlank() && code.matches(Regex("[0-9]{6}")), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.link)) }
-            }
         }
         AppSettingsSync(state, vm)
         Spacer(Modifier.height(24.dp))

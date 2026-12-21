@@ -49,12 +49,10 @@ import Testing
             _ = await leftWorker.perform(.add("Shared mobile fixture", .today))
             let original = await leftWorker.snapshot(view: .today)
             let id = try #require(original.tasks.first?.id)
-            _ = try await left.syncNow()
             try await eventually("task and callback reached the right peer") { await rightWorker.snapshot(view: .today).tasks.contains { $0.id == id } && remoteChanges > 0 }
             #expect(remoteChanges > 0)
             let completion = await rightWorker.perform(.complete([id], true))
             try #require(completion.changed)
-            _ = try await right.syncNow()
             try await eventually("completion reached the left peer") { await leftWorker.snapshot(view: .today).tasks.first { $0.id == id }?.isDone == true }
             leftState.setForeground(false); await leftState.drain()
             #expect(await leftWorker.engine.p2pRunning() == false)

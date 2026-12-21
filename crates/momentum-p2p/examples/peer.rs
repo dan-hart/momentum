@@ -40,11 +40,11 @@ fn main() {
             p.link(addr, &args[4]).expect("link");
             match wait(&p, |e| matches!(e, Event::LinkFinished { .. })) {
                 Some(Event::LinkFinished { device: Some(d), .. }) => {
-                    p.link_finished(Some(&d));
+                    p.link_finished(Some(&d)).unwrap();
                     println!("linked with {} ({})", d.identity.user_id, d.identity.device_id);
                 }
                 other => {
-                    p.link_finished(None);
+                    p.link_finished(None).unwrap();
                     println!("link failed: {other:?}");
                     std::process::exit(1);
                 }
@@ -87,7 +87,7 @@ fn main() {
         }
         "serve" => {
             let secs: u64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60);
-            println!("code {} at {}", p.begin_pairing(), p.listen_addr());
+            println!("code {} at {}", p.begin_pairing().unwrap(), p.listen_addr());
             let events = p.events();
             let deadline = Instant::now() + Duration::from_secs(secs);
             while Instant::now() < deadline {

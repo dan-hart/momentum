@@ -2,6 +2,47 @@
 <!-- Copyright (C) 2026 Dan Hart -->
 # Sync performance and recovery
 
+## 2026-12-19 LibreSync edit to peer visibility
+
+0.5.1 local changes on `559c2d7`, Linux ARM64 release binaries, before the
+subsequent shutdown-only fix. Each row shows median time for 11 single-task
+additions after one warm-up. The speedup divides Nextcloud by LibreSync.
+
+| Workload | Run | LibreSync | Nextcloud | Speedup |
+|---|---|---:|---:|---:|
+| Consecutive | 1 | 41.654 ms | 878.709 ms | 21.1× |
+| Consecutive | 2 | 31.043 ms | 729.192 ms | 23.5× |
+| After idle | 1 | 14.341 ms | 508.376 ms | 35.4× |
+| After idle | 2 | 23.861 ms | 493.672 ms | 20.7× |
+
+Two disposable stores, the release test binary and a real Nextcloud 35.0.4
+Apache/SQLite container shared one VM and disk. Both paths used loopback,
+with no added network delay. The timer starts before the writer saves a task
+and ends when the reader can query it. Reopening the reader must return all
+12 tasks. LibreSync pushes automatically. Default Nextcloud honors its normal
+750 ms minimum interval between upload starts. The reader downloads immediately
+after upload, eliminating any delay for its normal poll. The idle workload
+waits 750 ms outside the timer before each edit.
+
+The 10× target passed for both medians in this setup. Individual samples vary.
+This does not measure initial pairing, large restores, rendering, mobile
+suspension, a live tailnet or the optimized Nextcloud protocol. The in-memory
+WebDAV fixture skips real server work. An earlier Mac development run against
+that fixture measured 75.7 vs 752.5 ms consecutive and 74.2 vs 64.5 ms idle,
+so that synthetic comparison did not reach 10×.
+
+To reproduce, provision **only** a fresh disposable Nextcloud instance on
+loopback port 18354 with a test user named `fixture`. Store its throwaway
+password in a private file outside the checkout. Each run creates random
+folders on that server. Destroy the test instance and secret afterward.
+
+```sh
+MOMENTUM_DISPOSABLE_NEXTCLOUD=1 cargo test --release -p momentum-core --lib \
+  benchmark_peer_visibility -- --ignored --nocapture --test-threads=1 < "$FIXTURE_PASSWORD_FILE"
+```
+
+Leave the variable unset and omit input redirection for the in-memory fixture.
+
 ## 2026-12-06 before and after on four platforms
 
 Baseline `4db4338` with the same benchmark fixtures. Candidate is the local

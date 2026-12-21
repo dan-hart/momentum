@@ -1,5 +1,46 @@
 # Momentum progress and handoff
 
+## 2026-12-19 LibreSync 0.5.1
+
+Tested in the isolated `task/0.5.1-libresync` worktree based on `559c2d7`
+for `task/0.5.1`. The existing release tag stays unchanged. F-026/F-028/F-077, B-220/B-221 and
+MVP-011/012. [Pairing guide](P2P.md) and [timings](SYNC-PERFORMANCE.md#2026-12-19-libresync-edit-to-peer-visibility).
+No migration or provider change. Tests used disposable stores, keys, accounts
+and simulator data. No release, Devel or production sync stores were used.
+
+- Shared Rust all-features/all-targets excluding GTK passed 539 tests, 17
+  ignored. Includes CLI, generated FFI consumers, receipt persistence,
+  provider exclusion and the original pair after adding a third peer.
+- Linux ARM64 in a headless VM passed LAN discovery and direct IP pairing on
+  separate network namespaces. Each run exercised two processes, four
+  alternating automatic task deliveries and a durable reopen. The second
+  network used overlay-range IP addresses without a Tailscale service.
+  The Xvfb workspace run included 148 passing GTK tests and one ignored.
+  Two GTK windows exercised the manual dialog, disabled invalid input,
+  linked with a spaced six-digit code and delivered a new task.
+- Mac Swift bridge passed ten repeated two-store rounds of pairing, adding,
+  completing, unlinking and stopping after the listener fix. iOS mobile
+  lifecycle and two-engine runtime passed 12 tests. A fresh iOS 26.5 simulator
+  passed the largest Dynamic Type device list check at widths 320 and 744
+  before the shutdown-only change. Both final unsigned Xcode app builds passed.
+- Android debug and test APKs and unit tasks passed. Two headless API 26/36
+  emulators converged on five tasks after offline operations and reopened
+  Android Keystore state. The NAT bridge tests the production adapter with
+  explicit forwarding. Discovery and symmetric routing were tested on Linux.
+- Against a disposable real Nextcloud server, two release-profile comparisons
+  before the shutdown-only change cleared 10× for both median workloads.
+  This is a controlled engine measurement. A mock WebDAV server did not
+  consistently meet that ratio.
+- Drift 0.10.1 review covered the three changed bindings, including unchanged
+  local/backup/CLI semantics and Mac quick entry. MVP-011 now maps the direct
+  pairing and empty exchange regressions. Maintainer review remains due before
+  merge.
+
+Remaining acceptance includes B-001 physical Linux/Mac, a real tailnet,
+mobile suspension, native screen reader output and first-time pairing with
+a person on each platform. The new UI remains Implemented. Keep the current
+protocol until a separate decision on exchanging custom listener ports.
+
 ## 2026-12-17 Voice Quick Add saves directly (F-090 / MVP-027–029)
 
 - Continue the 0.5.1 release from the full previous release-branch history.

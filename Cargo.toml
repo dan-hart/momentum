@@ -2,7 +2,7 @@
 resolver = "2"
 members = ["crates/*"]
 # The LibreSync checkout is a path dependency, not a member: its own tests stay its own.
-exclude = ["libresync-src"]
+exclude = ["libresync-src", "build-aux/libresync"]
 
 [workspace.package]
 version = "0.5.1"

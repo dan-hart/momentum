@@ -1,0 +1,167 @@
+--- a/device.rs
++++ b/device.rs
+@@ -29,6 +29,19 @@
+     ) -> Result<bool> {
+         let _ = fingerprint;
+         self.approve_link(identity)
++    }
++    /// A code entered for an outbound link must not authorize an inbound request.
++    fn approve_pairing(
++        &self, identity: &Identity, fingerprint: &str, provided: Option<&str>, incoming_key: &AppKey,
++    ) -> Result<bool> {
++        if self.pairing_secret().is_some_and(|expected| Some(expected.as_str()) != provided) {
++            return Ok(false);
++        }
++        let accepted = self.approve_link_with_fingerprint(identity, fingerprint)?;
++        if accepted && *incoming_key != self.app_key()? {
++            self.set_app_key(incoming_key)?;
++        }
++        Ok(accepted)
+     }
+     fn pairing_secret(&self) -> Option<String> {
+         None
+--- a/sync.rs
++++ b/sync.rs
+@@ -248,6 +248,7 @@
+     addr: SocketAddr,
+     shared: Arc<ListenerShared>,
+     handle: thread::JoinHandle<Result<()>>,
++    stopped: std::sync::mpsc::Receiver<()>,
+ }
+
+ impl SyncListener {
+@@ -280,7 +281,13 @@
+         });
+
+         let loop_shared = Arc::clone(&shared);
++        // Disconnect the channel whenever the accept loop exits, including on error.
++        let (finished, stopped) = std::sync::mpsc::channel();
+         let handle = thread::spawn(move || loop {
++            let _signal = &finished;
++            if loop_shared.stopping.load(Ordering::SeqCst) {
++                break Ok(());
++            }
+             let (stream, _) = match listener.accept() {
+                 Ok(accepted) => accepted,
+                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+@@ -307,6 +314,7 @@
+             addr: local_addr,
+             shared,
+             handle,
++            stopped,
+         })
+     }
+
+@@ -318,7 +326,19 @@
+         self.shared.stopping.store(true, Ordering::SeqCst);
+         // Wake the blocking accept with a loopback connection.
+         let wake_addr = wake_address(self.addr);
+-        let _ = TcpStream::connect_timeout(&wake_addr, Duration::from_secs(1));
++        // Closing a wake socket before accept can strand the listener on
++        // macOS. Keep it alive until the worker exits and retry a missed wake.
++        let tick = Duration::from_millis(50);
++        let deadline = std::time::Instant::now() + Duration::from_secs(1);
++        while !self.handle.is_finished() {
++            let _wake = TcpStream::connect_timeout(&wake_addr, tick);
++            if self.stopped.recv_timeout(tick) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
++                break;
++            }
++            if std::time::Instant::now() >= deadline {
++                return Err(Error::Protocol("listener did not stop in time".to_string()));
++            }
++        }
+         match self.handle.join() {
+             Ok(result) => result,
+             Err(_) => Err(Error::Protocol("sync listener panicked".to_string())),
+@@ -705,6 +725,7 @@
+
+ fn handle_connection(stream: TcpStream, shared: &ListenerShared) -> Result<()> {
+     stream.set_nonblocking(false)?;
++    stream.set_nodelay(true)?;
+     stream.set_read_timeout(Some(shared.options.io_timeout))?;
+     stream.set_write_timeout(Some(shared.options.io_timeout))?;
+
+@@ -741,27 +762,12 @@
+                 )?;
+                 return Ok(());
+             }
+-            if let Some(expected) = handler.pairing_secret() {
+-                let provided = pairing_secret.unwrap_or_default();
+-                if provided != expected {
+-                    write_message(
+-                        reader.get_mut(),
+-                        &Message::LinkResponse {
+-                            identity: identity.clone(),
+-                            accepted: false,
+-                            app_key: None,
+-                        },
+-                    )?;
+-                    return Ok(());
+-                }
+-            }
+             let incoming_key = remote_app_key
+                 .ok_or_else(|| Error::Protocol("linking request missing app key".to_string()))?;
+             let incoming_key = AppKey::from_slice(&incoming_key)?;
+-            let accepted = handler.approve_link_with_fingerprint(&device_identity, &fingerprint)?;
+-            if accepted && incoming_key != app_key {
+-                handler.set_app_key(&incoming_key)?;
+-            }
++            let accepted = handler.approve_pairing(
++                &device_identity, &fingerprint, pairing_secret.as_deref(), &incoming_key,
++            )?;
+             let response_key = if accepted {
+                 Some(handler.app_key()?.as_bytes().to_vec())
+             } else {
+@@ -775,6 +781,22 @@
+                     app_key: response_key,
+                 },
+             )?;
++            if accepted {
++                if let Some(sink) = &shared.options.event_sink {
++                    sink.emit(Event::LinkingRequested {
++                        request: crate::LinkingRequest {
++                            device: DeviceInfo {
++                                identity: device_identity,
++                                address: reader.get_ref().sock.inner.peer_addr().ok(),
++                                last_seen: Some(std::time::SystemTime::now()),
++                                fingerprint: Some(fingerprint),
++                                linked: true,
++                            },
++                            code: None,
++                        },
++                    });
++                }
++            }
+         }
+         Message::Hello {
+             identity: device_identity,
+@@ -1031,6 +1053,7 @@
+     counters: &ByteCounters,
+ ) -> Result<BufReader<ClientStream>> {
+     let stream = TcpStream::connect_timeout(&device, options.connect_timeout)?;
++    stream.set_nodelay(true)?;
+     stream.set_read_timeout(Some(options.io_timeout))?;
+     stream.set_write_timeout(Some(options.io_timeout))?;
+     if let Some(cancel) = &options.cancel {
+--- a/lib.rs
++++ b/lib.rs
+@@ -35,7 +35,7 @@
+ #[cfg(all(unix, feature = "tailscale-local-api"))]
+ pub use discovery::browse_tailscale_local_api;
+ pub use discovery::{
+-    browse_mdns, browse_private_overlays, discover_devices, register_mdns, reset_tailscale_probe,
++    local_ips, browse_mdns, browse_private_overlays, discover_devices, register_mdns, reset_tailscale_probe,
+     tailscale_cli_state, DiscoveredDevice, DiscoverySource, MdnsAdvertiser, TailscaleCliState,
+     DEFAULT_SYNC_PORT, DEFAULT_TAILSCALE_SOCKET, SERVICE_TYPE, TAILSCALE_SOCKET_ENV,
+ };
+--- a/discovery.rs
++++ b/discovery.rs
+@@ -509,7 +509,7 @@
+     Some(SocketAddr::new(ip, port))
+ }
+
+-fn local_ips(listen_ip: IpAddr) -> Result<Vec<IpAddr>> {
++pub fn local_ips(listen_ip: IpAddr) -> Result<Vec<IpAddr>> {
+     if !listen_ip.is_unspecified() {
+         return Ok(vec![listen_ip]);
+     }

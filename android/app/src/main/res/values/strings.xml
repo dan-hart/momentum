@@ -395,4 +395,10 @@
         <item quantity="other">%d tasks completed</item>
     </plurals>
     <string name="accomplishments_celebration_announcement">Celebrating your completed tasks</string>
+    <string name="pair_hint">Open Nearby devices on both devices. Choose the other device here and enter its code within five minutes.</string>
+    <string name="pair_search">Looking for devices on this network…</string>
+    <string name="pair_address_hint">Use the other device’s LAN or Tailscale address. This device’s addresses appear below.</string>
+    <string name="pair_manual">Link by IP address</string>
+    <string name="pair_with">Enter the code from %1$s</string>
+    <string name="pair_linked">Linked devices</string>
 </resources>

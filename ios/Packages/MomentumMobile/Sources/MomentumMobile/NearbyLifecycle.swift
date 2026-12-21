@@ -27,6 +27,7 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
     public private(set) var phase: Phase = .stopped
     public private(set) var info: P2pInfo?
     public private(set) var pairingCode: String?
+    public private(set) var pairingFailed = false
     public private(set) var linked: [NearbyDevice] = []
     public private(set) var discovered: [NearbyDevice] = []
     public private(set) var status: SyncStatus?
@@ -81,6 +82,7 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
 
     @discardableResult public func beginPairing() async -> String? {
         guard phase == .running else { return nil }
+        pairingFailed = false
         pairingCode = await runtime.beginPairing()
         await refresh()
         return pairingCode
@@ -92,6 +94,7 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
     }
     public func link(address: String, code: String) async throws {
         do {
+            pairingFailed = false
             try await runtime.link(address: address, code: code)
             failure = nil
             transportError = nil
@@ -251,8 +254,14 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
             await refresh()
         case .storeChanged, .statusChanged, .devicesChanged, .discoveryUpdated:
             await refresh()
-        case .notice:
-            break
+        case .notice(let message):
+            switch message {
+            case .linkedWith:
+                pairingFailed = false
+                await endPairing()
+            case .linkFailed, .linkDeclined: pairingFailed = true
+            default: break
+            }
         }
         onEvent?(event)
     }

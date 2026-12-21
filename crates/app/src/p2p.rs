@@ -8,7 +8,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gettextrs::gettext;
 use gtk::glib;
-use momentum_core::p2p::{NearbyDevice, P2pDelegate, P2pEvent, SecretStore};
+use momentum_core::p2p::{nearby_addresses, NearbyDevice, P2pDelegate, P2pEvent, SecretStore};
 use momentum_core::Message;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -166,7 +166,7 @@ impl MomentumWindow {
         let me = adw::PreferencesGroup::builder().title(gettext("This Device")).build();
         let me_row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&info.device_name))
-            .subtitle(format!("{} {}", gettext("Listening on port"), info.port))
+            .subtitle(nearby_addresses(info.port).join("\n"))
             .build();
         me_row.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
         me.add(&me_row);
@@ -186,6 +186,49 @@ impl MomentumWindow {
         ))]);
         code_row.add_suffix(&code_label);
         me.add(&code_row);
+        let renew = adw::ActionRow::builder()
+            .title(gettext("Show a new code"))
+            .activatable(true)
+            .build();
+        let expiry = Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+        renew.connect_activated(glib::clone!(
+            #[weak(rename_to = w)]
+            self,
+            #[weak]
+            code_row,
+            #[weak]
+            code_label,
+            #[strong]
+            expiry,
+            move |_| {
+                if let Some(code) = w.engine().p2p_begin_pairing() {
+                    code_label.set_text(&format!("{} {}", &code[..3], &code[3..]));
+                    code_label.update_property(&[gtk::accessible::Property::Label(&format!(
+                        "{} {}",
+                        gettext("Pairing code"),
+                        code
+                    ))]);
+                    code_row.set_visible(true);
+                    expiry.set(std::time::Instant::now());
+                }
+            }
+        ));
+        me.add(&renew);
+        glib::timeout_add_seconds_local(
+            1,
+            glib::clone!(
+                #[weak]
+                code_row,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move || {
+                    if expiry.get().elapsed().as_secs() >= 300 {
+                        code_row.set_visible(false);
+                    }
+                    glib::ControlFlow::Continue
+                }
+            ),
+        );
         page.add(&me);
 
         let nearby = adw::PreferencesGroup::builder()
@@ -199,6 +242,17 @@ impl MomentumWindow {
             .css_classes(["boxed-list"])
             .build();
         nearby.add(&nearby_list);
+        let manual = adw::ActionRow::builder()
+            .title(gettext("Link by IP address"))
+            .activatable(true)
+            .build();
+        manual.add_prefix(&gtk::Image::from_icon_name("network-wired-symbolic"));
+        manual.connect_activated(glib::clone!(
+            #[weak(rename_to = w)]
+            self,
+            move |_| w.p2p_ask_code(None)
+        ));
+        nearby.add(&manual);
         page.add(&nearby);
 
         let linked = adw::PreferencesGroup::builder()
@@ -215,6 +269,13 @@ impl MomentumWindow {
             let w = self.downgrade();
             let nearby_list = nearby_list.clone();
             let linked_list = linked_list.clone();
+            let linked_ids = std::cell::RefCell::new(
+                engine
+                    .p2p_devices()
+                    .into_iter()
+                    .map(|d| d.device_id)
+                    .collect::<Vec<_>>(),
+            );
             Rc::new(move || {
                 let Some(w) = w.upgrade() else { return };
                 while let Some(c) = nearby_list.first_child() {
@@ -225,6 +286,10 @@ impl MomentumWindow {
                 }
                 let engine = w.engine();
                 let devices = engine.p2p_devices();
+                if devices.iter().any(|d| !linked_ids.borrow().contains(&d.device_id)) {
+                    code_row.set_visible(false);
+                }
+                *linked_ids.borrow_mut() = devices.iter().map(|d| d.device_id.clone()).collect();
                 let discovered = engine.p2p_discovered();
                 if discovered.is_empty() {
                     let row = adw::ActionRow::builder()
@@ -247,7 +312,7 @@ impl MomentumWindow {
                     link.connect_clicked(glib::clone!(
                         #[weak]
                         w,
-                        move |_| w.p2p_ask_code(&d)
+                        move |_| w.p2p_ask_code(Some(&d))
                     ));
                     row.add_suffix(&link);
                     nearby_list.append(&row);
@@ -307,23 +372,59 @@ impl MomentumWindow {
         ));
         dialog.present(Some(self));
     }
-    fn p2p_ask_code(&self, device: &NearbyDevice) {
-        let Some(addr) = device.address.clone() else { return };
+    fn p2p_ask_code(&self, device: Option<&NearbyDevice>) {
+        let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let address = gtk::Entry::builder().placeholder_text(gettext("IP address")).build();
+        address.update_property(&[gtk::accessible::Property::Label(&gettext("IP address"))]);
+        address.set_visible(device.is_none());
+        if let Some(addr) = device.and_then(|d| d.address.as_ref()) {
+            address.set_text(addr);
+        }
+        fields.append(&address);
         let entry = gtk::Entry::builder()
             .placeholder_text("000 000")
             .input_purpose(gtk::InputPurpose::Digits)
             .activates_default(true)
             .build();
         entry.update_property(&[gtk::accessible::Property::Label(&gettext("Pairing code"))]);
+        fields.append(&entry);
         let dlg = adw::AlertDialog::builder()
-            .heading(format!("{} {}", gettext("Link with"), device.name))
-            .body(gettext("Type the pairing code shown in Nearby Devices on that device."))
-            .extra_child(&entry)
+            .heading(
+                device
+                    .map(|d| format!("{} {}", gettext("Link with"), d.name))
+                    .unwrap_or_else(|| gettext("Link by IP address")),
+            )
+            .body(if device.is_some() {
+                gettext("Type the pairing code shown in Nearby Devices on that device.")
+            } else {
+                gettext("Use the other device’s LAN or Tailscale address. Include the port if shown.")
+            })
+            .extra_child(&fields)
             .default_response("link")
             .build();
         crate::typography::register_interface_root(&dlg);
         dlg.add_responses(&[("cancel", &gettext("Cancel")), ("link", &gettext("Link"))]);
         dlg.set_response_appearance("link", adw::ResponseAppearance::Suggested);
+        dlg.set_response_enabled("link", false);
+        for field in [&address, &entry] {
+            field.connect_changed(glib::clone!(
+                #[weak]
+                dlg,
+                #[weak]
+                entry,
+                #[weak]
+                address,
+                move |_| {
+                    let digits: String = entry.text().split_whitespace().collect();
+                    dlg.set_response_enabled(
+                        "link",
+                        !address.text().trim().is_empty()
+                            && digits.len() == 6
+                            && digits.bytes().all(|b| b.is_ascii_digit()),
+                    );
+                }
+            ));
+        }
         dlg.connect_response(
             None,
             glib::clone!(
@@ -332,13 +433,15 @@ impl MomentumWindow {
                 #[strong]
                 entry,
                 #[strong]
-                addr,
+                address,
                 move |_, r| {
                     if r == "link" {
                         let code = entry.text().to_string();
-                        match w.engine().p2p_link(addr.clone(), code) {
+                        match w.engine().p2p_link(address.text().to_string(), code) {
                             Ok(()) => w.toast(&crate::messages::text(&Message::Linking)),
-                            Err(e) => tracing::warn!("p2p: link request: {e}"),
+                            Err(_) => w.toast(&gettext(
+                                "Check the address and the other device’s code, then try again.",
+                            )),
                         }
                     }
                 }
@@ -346,4 +449,85 @@ impl MomentumWindow {
         );
         dlg.present(Some(self));
     }
+}
+
+#[test]
+fn manual_pairing_links_two_gtk_windows_and_delivers_a_task() {
+    use crate::tests::support::{descendants, empty_window, on_gtk, pump_ms};
+    struct NoKeyring;
+    impl SecretStore for NoKeyring {
+        fn get(&self, _: String) -> Option<String> {
+            unreachable!("file-backed test keys")
+        }
+        fn set(&self, _: String, _: String) -> bool {
+            unreachable!("file-backed test keys")
+        }
+        fn delete(&self, _: String) {
+            unreachable!("file-backed test keys")
+        }
+    }
+    on_gtk(|| {
+        let (left, left_dir) = empty_window();
+        let (right, right_dir) = empty_window();
+        left.present();
+        right.present();
+        pump_ms(50);
+        let start = |window: &MomentumWindow, dir: &std::path::Path, name: &str| {
+            window
+                .engine()
+                .p2p_start(
+                    Arc::new(WindowDelegate(glib::SendWeakRef::from(window.downgrade()))),
+                    Arc::new(NoKeyring),
+                    name.into(),
+                    Some(dir.join("test-keys").to_string_lossy().into_owned()),
+                )
+                .unwrap()
+        };
+        start(&left, &left_dir, "left");
+        let other = start(&right, &right_dir, "right");
+        let code = right.engine().p2p_begin_pairing().unwrap();
+        left.p2p_ask_code(None);
+        pump_ms(80);
+        let dialog = descendants(left.upcast_ref())
+            .into_iter()
+            .find_map(|widget| widget.downcast::<adw::AlertDialog>().ok())
+            .unwrap();
+        let fields = dialog.extra_child().unwrap();
+        let address = fields.first_child().unwrap().downcast::<gtk::Entry>().unwrap();
+        let digits = fields.last_child().unwrap().downcast::<gtk::Entry>().unwrap();
+        assert!(gtk::prelude::WidgetExt::is_visible(&address));
+        digits.set_text(&code);
+        assert!(!dialog.is_response_enabled("link"));
+        address.set_text(&format!("127.0.0.1:{}", other.port));
+        digits.set_text("12345x");
+        assert!(!dialog.is_response_enabled("link"));
+        digits.set_text(&format!("{} {}", &code[..3], &code[3..]));
+        assert!(dialog.is_response_enabled("link"));
+        dialog.emit_by_name::<()>("response", &[&"link"]);
+        for _ in 0..250 {
+            if left.engine().p2p_devices().len() == 1 {
+                break;
+            }
+            pump_ms(20);
+        }
+        assert_eq!(left.engine().p2p_devices()[0].name, "right");
+        assert_eq!(right.engine().p2p_devices()[0].name, "left");
+        assert!(
+            left.engine()
+                .add_task("GTK peer delivery".into(), momentum_core::View::Today)
+                .changed
+        );
+        for _ in 0..250 {
+            if !right.engine().all_tasks().is_empty() {
+                break;
+            }
+            pump_ms(20);
+        }
+        assert_eq!(right.engine().all_tasks()[0].title, "GTK peer delivery");
+        left.engine().p2p_stop();
+        right.engine().p2p_stop();
+        dialog.close();
+        left.close();
+        right.close();
+    });
 }

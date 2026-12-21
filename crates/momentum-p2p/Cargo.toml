@@ -10,7 +10,7 @@ repository.workspace = true
 [dependencies]
 # LibreSync (AGPL-3.0-only) is checked out next to the workspace as `libresync-src`;
 # see docs/P2P.md for how that directory is provided locally, in CI and in the Flatpak build.
-libresync = { path = "../../libresync-src/crates/libresync", default-features = false }
+libresync = { path = "../../build-aux/libresync", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 flate2 = "1.1"

@@ -1,5 +1,26 @@
 # Momentum feature ledger
 
+## 2026-12-19 LibreSync in 0.5.1
+
+Local changes on `559c2d7`. These statuses cover the new pairing and delivery
+flow only. The broader platform rows and B-001 retain their acceptance scope.
+
+| Scope | Linux | macOS | iOS | Android |
+|---|---|---|---|---|
+| F-026 / F-077 — discover by name, enter one code or use an explicit IP, renew and unlink | Implemented | Implemented | Implemented | Implemented |
+| F-026 / F-028 — link notification, automatic two-way task delivery, offline recovery and listener shutdown | Implemented | Implemented | Implemented | Implemented |
+
+The Rust engine validates six digits, persists peer trust, tries saved routes
+first, schedules small automatic exchanges and commits empty receipts without
+rewriting tasks. GTK and SwiftUI use native dialogs or sheets. Compose exposes
+manual entry inline. [B-220 and B-221](BUGS.md#b-220-libresync-pairing-and-return-edits)
+cover the regressions. See the [handoff](PROGRESS.md#2026-12-19-libresync-051)
+for virtual-device coverage and physical, accessibility and live-network gaps.
+The [F-075 comparison](SYNC-PERFORMANCE.md#2026-12-19-libresync-edit-to-peer-visibility)
+uses the existing Nextcloud client unchanged.
+
+## Earlier feature evidence
+
 F-090 and MVP-027 include the shared Apple audio conversion check for
 [B-218](BUGS.md#b-218-voice-conversion-fails-to-compile-with-xcode-266).
 Synthetic input does not establish physical microphone acceptance.

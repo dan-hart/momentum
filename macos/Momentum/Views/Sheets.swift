@@ -337,21 +337,26 @@ struct DevicesSheet: SwiftUI.View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var linking: NearbyDevice?
+    @State private var manual = false
+    @State private var address = ""
+    @State private var unlinking: NearbyDevice?
+    private var validCode: Bool {
+        let digits = code.filter { !$0.isWhitespace }
+        return digits.count == 6 && digits.allSatisfy { $0.isASCII && $0.isNumber }
+    }
     @State private var code = ""
 
     var body: some SwiftUI.View {
         VStack(alignment: .leading, spacing: 0) {
             Form {
                 Section(String(localized: "This Device")) {
-                    LabeledContent(state.p2pInfo?.deviceName ?? String(localized: "This Mac")) {
-                        Text(String(localized: "Listening on port \(state.p2pInfo?.port ?? 0)"))
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(state.p2pInfo?.deviceName ?? String(localized: "This Mac"))
                     if let code = state.pairingCode {
                         LabeledContent {
                             Text(code.prefix(3) + " " + code.suffix(3))
                                 .appFont(.title2).monospacedDigit()
                                 .textSelection(.enabled)
+                                .accessibilityLabel(code.map(String.init).joined(separator: " "))
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(String(localized: "Pairing code"))
@@ -360,30 +365,46 @@ struct DevicesSheet: SwiftUI.View {
                             }
                         }
                     }
+                    Button(String(localized: "Show a new code")) { state.showDevices() }
                 }
-                Section {
-                    if state.nearbyDiscovered.isEmpty {
-                        HStack {
-                            ProgressView().controlSize(.small)
-                            Text(String(localized: "Searching… open this screen on the other device too"))
-                                .foregroundStyle(.secondary)
+                if state.pairingCode != nil {
+                    Section {
+                        if state.pairingFailed {
+                            Label(String(localized: "Check the address and the other device’s code, then try again."), systemImage: "exclamationmark.triangle")
                         }
-                    }
-                    ForEach(state.nearbyDiscovered, id: \.deviceId) { d in
-                        LabeledContent(d.name) {
+                        if state.nearbyDiscovered.isEmpty {
                             HStack {
-                                Text(d.address ?? "").foregroundStyle(.secondary).appFont(.caption)
-                                Button(String(localized: "Link…")) {
-                                    code = ""
-                                    linking = d
+                                ProgressView().controlSize(.small)
+                                Text(String(localized: "Searching… open this screen on the other device too"))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        ForEach(state.nearbyDiscovered, id: \.deviceId) { d in
+                            LabeledContent(d.name) {
+                                HStack {
+                                    Text(d.address ?? "").foregroundStyle(.secondary).appFont(.caption)
+                                    Button(String(localized: "Link…")) {
+                                        code = ""
+                                        linking = d
+                                    }
                                 }
                             }
                         }
+                        Button(String(localized: "Link by IP address")) {
+                            address = ""
+                            code = ""
+                            manual = true
+                        }
+                        DisclosureGroup(String(localized: "This device’s addresses")) {
+                            ForEach(nearbyAddresses(port: state.p2pInfo?.port ?? 0), id: \.self) { address in
+                                Text(verbatim: address).monospacedDigit().textSelection(.enabled)
+                            }
+                        }
+                    } header: {
+                        Text(String(localized: "Nearby"))
+                    } footer: {
+                        Text(String(localized: "Devices running Momentum on this network. Link with the code shown on the other device."))
                     }
-                } header: {
-                    Text(String(localized: "Nearby"))
-                } footer: {
-                    Text(String(localized: "Devices running Momentum on this network. Link with the code shown on the other device."))
                 }
                 Section(String(localized: "Linked Devices")) {
                     if state.nearbyLinked.isEmpty {
@@ -391,7 +412,7 @@ struct DevicesSheet: SwiftUI.View {
                     }
                     ForEach(state.nearbyLinked, id: \.deviceId) { d in
                         LabeledContent {
-                            Button(String(localized: "Unlink"), role: .destructive) { state.unlink(d) }
+                            Button(String(localized: "Unlink"), role: .destructive) { unlinking = d }
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(d.name)
@@ -412,10 +433,30 @@ struct DevicesSheet: SwiftUI.View {
             }
         }
         .onDisappear { state.devicesClosed() }
+        .task(id: state.pairingCode) {
+            guard let code = state.pairingCode else { return }
+            do { try await Task.sleep(for: .seconds(300)) } catch { return }
+            if state.pairingCode == code { state.devicesClosed() }
+        }
+        .confirmationDialog(String(localized: "Unlink this device?"),
+                            isPresented: Binding(get: { unlinking != nil }, set: { if !$0 { unlinking = nil } }),
+                            presenting: unlinking) { device in
+            Button(String(localized: "Unlink"), role: .destructive) { state.unlink(device) }
+        }
+        .sheet(isPresented: $manual) {
+            SheetFrame(title: String(localized: "Link by IP address"), confirm: String(localized: "Link"),
+                       canConfirm: !address.isEmpty && validCode) {
+                state.link(address: address, code: code)
+            } content: {
+                Text(String(localized: "Use the other device’s LAN or Tailscale address. Include the port if shown."))
+                TextField(String(localized: "IP address"), text: $address)
+                TextField(String(localized: "Pairing code"), text: $code, prompt: Text(verbatim: "000 000"))
+            }
+        }
         .sheet(item: $linking) { device in
             SheetFrame(title: String(localized: "Link with \(device.name)"),
                        confirm: String(localized: "Link"),
-                       canConfirm: code.count >= 6) {
+                       canConfirm: validCode) {
                 state.link(device, code: code)
             } content: {
                 Text(String(localized: "Type the pairing code shown in Nearby Devices on that device."))

@@ -163,8 +163,14 @@ import Testing
         #expect(code == "123456")
         #expect(state.pairingCode == "123456")
         #expect(state.discovered.map(\.name) == ["Fixture peer"])
+        await runtime.emit(.notice(message: .linkFailed), session: 0)
+        #expect(state.pairingFailed)
+        #expect(state.pairingCode != nil)
 
         try await state.link(address: "127.0.0.1:12346", code: "654321")
+        await runtime.emit(.notice(message: .linkedWith(name: "Fixture peer")), session: 0)
+        #expect(!state.pairingFailed)
+        #expect(state.pairingCode == nil)
         #expect(state.linked.map(\.deviceId) == ["peer"])
         #expect(state.failure == nil)
 

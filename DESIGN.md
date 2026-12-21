@@ -25,6 +25,20 @@ and [0.5.0 distribution handoff](docs/PROGRESS.md#2026-12-06-momentum-050-releas
 
 ## What stays consistent
 
+### Linking nearby devices
+
+Both devices show a six-digit code and search for each other. Keep the usual
+path short. Choose a device by name on one screen, then enter the code shown
+on the other. Keep the code visible as text and distinguish it from the field
+for the other device's code. A successful link consumes the code, moves the
+device to the linked list and starts sync. Keep a retry path for a wrong code
+and let the user start again after five minutes.
+
+Use native lists and entry dialogs on GTK and Apple platforms, and an inline
+choice and code field on Android. Keep IP entry secondary. Show this device's
+addresses so people using a tailnet can pair when the list is empty. Preserve
+the separate unlink action. See [pairing and recovery](docs/P2P.md).
+
 ### Terminology and task states
 
 - Use **task** and **subtask**. A **project** is a task's home. **Tags** are

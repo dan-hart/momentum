@@ -544,6 +544,12 @@ import XCTest
 
     func testLibreSyncDeviceManagementFitsPhoneAndPadAtLargestText() async throws {
         let state = NearbyLifecycle(runtime: RenderNearbyRuntime(), allowed: true)
+        state.setSelected(true)
+        state.setForeground(true)
+        await state.drain()
+        let code = await state.beginPairing()
+        XCTAssertEqual(code, "123456")
+        XCTAssertEqual(state.discovered.count, 1)
 
         for width: CGFloat in [320, 744] {
             let render = try HostingFixture.render(

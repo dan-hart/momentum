@@ -22,24 +22,24 @@ import Testing
         defer { right.engine.p2pStop() }
         #expect(leftInfo.port != rightInfo.port)
 
-        let code = try #require(right.engine.p2pBeginPairing())
+        right.state.showDevices()
+        let code = try #require(right.state.pairingCode)
         try left.engine.p2pLink(address: "127.0.0.1:\(rightInfo.port)", code: code)
         try await eventually("both Swift states receive the linked devices") {
             left.state.nearbyLinked.count == 1 && right.state.nearbyLinked.count == 1
         }
+        #expect(right.state.pairingCode == nil)
         left.engine.p2pEndPairing()
         right.engine.p2pEndPairing()
 
         left.state.addTask("Task over the Swift LibreSync bridge")
         let id = try #require(left.engine.allTasks().first?.id)
-        _ = try left.engine.p2pSyncNow()
         try await eventually("remote change refreshes the Swift task list and search index") {
             right.state.row(id)?.title == "Task over the Swift LibreSync bridge"
                 && right.indexer.indexed.last?.contains(where: { $0.id == id }) == true
         }
 
         right.state.setDone(id, true)
-        _ = try right.engine.p2pSyncNow()
         try await eventually("completion travels back to the first Swift state") {
             left.state.row(id)?.isDone == true
         }

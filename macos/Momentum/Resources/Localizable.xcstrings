@@ -1,6 +1,76 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Show a new code": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuen Code anzeigen"
+          }
+        }
+      }
+    },
+    "Link by IP address": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über IP-Adresse koppeln"
+          }
+        }
+      }
+    },
+    "This device’s addresses": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adressen dieses Geräts"
+          }
+        }
+      }
+    },
+    "Check the address and the other device’s code, then try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe die Adresse und den Code des anderen Geräts und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Use the other device’s LAN or Tailscale address. Include the port if shown.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib die LAN- oder Tailscale-Adresse des anderen Geräts ein. Ergänze den Port, falls angezeigt."
+          }
+        }
+      }
+    },
+    "IP address": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP-Adresse"
+          }
+        }
+      }
+    },
+    "Unlink this device?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät trennen?"
+          }
+        }
+      }
+    },
     "Voice Quick Add": {
       "localizations": {
         "de": {

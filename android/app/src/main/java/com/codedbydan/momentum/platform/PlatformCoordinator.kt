@@ -37,6 +37,7 @@ data class PlatformState(
     val statusPersistenceError: String? = null,
     val revision: Long = 0,
     val pairingCode: String? = null,
+    val nearbyAddresses: List<String> = emptyList(),
     val devices: List<NearbyDevice> = emptyList(),
     val discovered: List<NearbyDevice> = emptyList(),
     val taskCountError: String? = null,
@@ -667,7 +668,10 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
                     }
                     is P2pEvent.Notice -> when (val message = event.message) {
                         is Message.SaveFailed -> recordError(IllegalStateException(message.error))
-                        is Message.LinkedWith -> clearError(R.string.linked)
+                        is Message.LinkedWith -> {
+                            pairing(false)
+                            clearError(R.string.linked)
+                        }
                         Message.LinkFailed, Message.LinkDeclined -> recordError(IllegalStateException(context.getString(R.string.link_failed)))
                         else -> Unit
                     }
@@ -712,7 +716,8 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
 
     private suspend fun refreshNearby() {
         val result = repository.read { p2pDevices() to if (pairingRequested) p2pDiscovered() else emptyList() }
-        mutable.update { it.copy(devices = result.first, discovered = result.second) }
+        val addresses = if (pairingRequested) repository.read { p2pInfo()?.port }?.let { nearbyAddresses(it) }.orEmpty() else emptyList()
+        mutable.update { it.copy(devices = result.first, discovered = result.second, nearbyAddresses = addresses) }
     }
 
     private fun hasLocalNetworkAccess() = Build.VERSION.SDK_INT < 37 ||

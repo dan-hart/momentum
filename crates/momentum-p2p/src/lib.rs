@@ -34,6 +34,22 @@ use settings::{SettingsCapability, SettingsChannel};
 /// Shared by Devel and release builds so they can link with each other.
 pub const APP_ID: &str = "io.github.dan_hart.Momentum";
 pub const DEFAULT_PORT: u16 = 52345;
+
+/// Only list usable private IPv4 interfaces for our IPv4 listener.
+pub fn local_addresses(port: u16) -> Vec<String> {
+    let mut addresses: Vec<_> = libresync::local_ips(std::net::Ipv4Addr::UNSPECIFIED.into())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|ip| {
+            let std::net::IpAddr::V4(v4) = ip else { return None };
+            let [a, b, ..] = v4.octets();
+            (v4.is_private() || (a == 100 && (64..128).contains(&b))).then(|| SocketAddr::new(ip, port).to_string())
+        })
+        .collect();
+    addresses.sort();
+    addresses.dedup();
+    addresses
+}
 const SCHEMA: &str = "momentum";
 const OP_ENTITY: &str = "Op";
 const SNAPSHOT_ENTITY: &str = "Snapshot";
@@ -41,7 +57,6 @@ const SNAPSHOT_ID: &str = "latest";
 /// Ops older than this are tombstoned by their origin; a new device relies on the snapshot.
 pub const KEEP_DAYS: u64 = 30;
 const PAIRING_WINDOW: Duration = Duration::from_secs(300);
-const RECENT_PEER_MS: u64 = 60_000;
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -141,6 +156,10 @@ struct Journal {
     snapshot_dirty: bool,
     #[serde(default)]
     snapshot_in: Option<Snapshot>,
+    /// A snapshot still present in the transport view need only be offered once
+    /// per session after its receipt is durable. Restart may offer it again.
+    #[serde(skip)]
+    acknowledged_snapshot: Option<(String, u64)>,
 }
 impl Journal {
     fn load(path: &Path) -> std::io::Result<Self> {
@@ -193,6 +212,7 @@ impl Journal {
         let mut candidate = self.clone();
         candidate.inbox.retain(|r| !ids.contains(&r.id));
         if snapshot.is_some() && candidate.snapshot_in.as_ref() == snapshot {
+            candidate.acknowledged_snapshot = snapshot.map(|s| (s.origin.clone(), s.t));
             candidate.snapshot_in = None;
         }
         if candidate.inbox.len() != self.inbox.len() || candidate.snapshot_in != self.snapshot_in {
@@ -356,7 +376,11 @@ impl LogicalAdapter for OpAdapter {
                     .snapshot_out
                     .as_ref()
                     .is_some_and(|s| s.t == t && field_str(&r, "origin") == Some(&s.origin));
-                if newer && !ours {
+                let acknowledged = candidate
+                    .acknowledged_snapshot
+                    .as_ref()
+                    .is_some_and(|(origin, time)| t == *time && field_str(&r, "origin") == Some(origin));
+                if newer && !ours && !acknowledged {
                     if let (Some(origin), Some(gz)) = (field_str(&r, "origin"), field_str(&r, "gz_b64")) {
                         candidate.snapshot_in = Some(Snapshot {
                             t,
@@ -386,7 +410,7 @@ pub struct LinkedDevice {
     pub address: Option<SocketAddr>,
     pub last_seen: Option<u64>,
 }
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Devices {
     linked: Vec<LinkedDevice>,
 }
@@ -423,26 +447,28 @@ impl Handler {
             device_keys: Mutex::new(None),
         }
     }
-    fn save_devices(&self, d: &Devices) {
-        if let Ok(b) = serde_json::to_vec(d) {
-            write_atomic(&self.devices_path, &b).ok();
+    fn save_devices(&self, d: &Devices) -> Result<()> {
+        let bytes = serde_json::to_vec(d).map_err(|e| Error::Protocol(e.to_string()))?;
+        write_atomic(&self.devices_path, &bytes).map_err(io)
+    }
+    fn remember(&self, identity: &Identity, fingerprint: &str, address: Option<SocketAddr>) -> Result<()> {
+        if fingerprint.is_empty() || identity.device_id == self.identity.device_id {
+            return Err(Error::Protocol("invalid peer identity".into()));
         }
-    }
-    fn pairing_active(&self) -> bool {
-        self.pairing
+        let mut live = self
+            .devices
             .lock()
-            .ok()
-            .and_then(|p| p.as_ref().map(|(_, until)| Instant::now() < *until))
-            .unwrap_or(false)
-    }
-    /// Records (or updates) a linked device.
-    fn remember(&self, identity: &Identity, fingerprint: &str, address: Option<SocketAddr>) {
-        let Ok(mut d) = self.devices.lock() else { return };
+            .map_err(|_| Error::Protocol("device list unavailable".into()))?;
+        let mut d = live.clone();
         let now = Some(now_ms());
         match d.linked.iter_mut().find(|x| x.device_id == identity.device_id) {
             Some(x) => {
                 x.name = identity.user_id.clone();
-                x.fingerprint = fingerprint.into();
+                if x.fingerprint != fingerprint {
+                    return Err(Error::Protocol(
+                        "peer identity changed; unlink before pairing again".into(),
+                    ));
+                }
                 x.address = address.or(x.address);
                 x.last_seen = now;
             }
@@ -454,14 +480,23 @@ impl Handler {
                 last_seen: now,
             }),
         }
-        self.save_devices(&d);
+        self.save_devices(&d)?;
+        *live = d;
+        Ok(())
     }
     fn touch(&self, device_id: &str, address: Option<SocketAddr>) {
         let Ok(mut d) = self.devices.lock() else { return };
         if let Some(x) = d.linked.iter_mut().find(|x| x.device_id == device_id) {
-            x.address = address.or(x.address);
-            x.last_seen = Some(now_ms());
-            self.save_devices(&d);
+            let now = now_ms();
+            let next = address.or(x.address);
+            // Pins and route changes are always durable. Coalesce writes of
+            // the human-readable "last seen" time within the same minute.
+            let persist = next != x.address || x.last_seen.map(|t| t / 60_000) != Some(now / 60_000);
+            x.address = next;
+            x.last_seen = Some(now);
+            if persist && self.save_devices(&d).is_err() {
+                log::warn!("libresync: could not save the latest route");
+            }
         }
     }
     fn linked(&self) -> Vec<LinkedDevice> {
@@ -480,15 +515,42 @@ impl DeviceHandler for Handler {
             .iter()
             .any(|d| d.device_id == identity.device_id && d.fingerprint == fingerprint)
     }
-    fn approve_link(&self, identity: &Identity) -> Result<bool> {
-        self.approve_link_with_fingerprint(identity, "")
+    fn approve_link(&self, _: &Identity) -> Result<bool> {
+        Ok(false)
     }
-    /// Accepts while our pairing window is open (the code was already checked by the engine).
-    fn approve_link_with_fingerprint(&self, identity: &Identity, fingerprint: &str) -> Result<bool> {
-        if !self.pairing_active() {
+    // Check the incoming code and consume it under one lock. An outgoing
+    // request's secret only belongs to the other device.
+    fn approve_pairing(
+        &self,
+        identity: &Identity,
+        fingerprint: &str,
+        provided: Option<&str>,
+        incoming_key: &AppKey,
+    ) -> Result<bool> {
+        let mut window = self
+            .pairing
+            .lock()
+            .map_err(|_| Error::Protocol("pairing unavailable".into()))?;
+        let valid = window
+            .as_ref()
+            .is_some_and(|(code, until)| Instant::now() < *until && provided == Some(code.as_str()));
+        if !valid
+            || fingerprint.is_empty()
+            || identity.device_id == self.identity.device_id
+            || self
+                .linked()
+                .iter()
+                .any(|d| d.device_id == identity.device_id && d.fingerprint != fingerprint)
+        {
             return Ok(false);
         }
-        self.remember(identity, fingerprint, None);
+        // A fresh listener joins the initiator. Once linked, keep the
+        // group key so existing peers can still read subsequent edits.
+        if self.linked().is_empty() && *incoming_key != self.app_key()? {
+            self.set_app_key(incoming_key)?;
+        }
+        self.remember(identity, fingerprint, None)?;
+        *window = None;
         Ok(true)
     }
     fn pairing_secret(&self) -> Option<String> {
@@ -513,6 +575,9 @@ impl DeviceHandler for Handler {
         Ok(k)
     }
     fn set_app_key(&self, app_key: &AppKey) -> Result<()> {
+        if !self.linked().is_empty() && self.app_key()? != *app_key {
+            return Err(Error::Protocol("cannot replace a linked group’s key".into()));
+        }
         self.keys.set_app_key(app_key)?;
         *self
             .app_key
@@ -555,7 +620,7 @@ pub struct P2p {
     state_path: PathBuf,
     identity: Identity,
     listen_addr: SocketAddr,
-    _advertiser: libresync::MdnsAdvertiser,
+    _advertiser: Option<libresync::MdnsAdvertiser>,
 }
 impl P2p {
     /// Starts listening. `dir` holds the journal, device list and encrypted engine state;
@@ -670,7 +735,13 @@ impl P2p {
             Err(e) => return Err(e),
         };
         // The engine listens but does not announce itself; without this nobody finds us.
-        let advertiser = libresync::register_mdns(&identity, listen_addr)?;
+        // Multicast can be unavailable on a routed network. A direct
+        // connection remains possible through the TCP listener.
+        let advertiser = libresync::register_mdns(&identity, listen_addr)
+            .map_err(|_| {
+                log::warn!("libresync: discovery unavailable, use a direct address");
+            })
+            .ok();
         log::info!("libresync: advertising {} on {listen_addr}", identity.device_id);
         Ok(Self {
             settings_channel: Arc::new(Mutex::new(None)),
@@ -744,8 +815,8 @@ impl P2p {
         }
         (ops, snap)
     }
-    /// Tries a recent address for a single linked peer, with discovery for a
-    /// moved peer or multiple peers. Every exchange still authenticates the peer.
+    /// Try the pinned routes before paying for multicast discovery. A
+    /// stale route never bypasses the identity or certificate checks.
     pub fn sync_all(&self) -> Result<Ticket> {
         let handler = self.handler.clone();
         let cancel = self.cancel.clone();
@@ -754,72 +825,73 @@ impl P2p {
         let journal = self.journal.clone();
         self.engine.run(move |engine| {
             cancel.check()?;
-            let linked = handler.linked();
-            let mut attempted = BTreeSet::new();
-            if let [peer] = linked.as_slice() {
-                if let Some(address) = peer.address.filter(|_| {
-                    !peer.fingerprint.is_empty()
-                        && peer
-                            .last_seen
-                            .and_then(|seen| now_ms().checked_sub(seen))
-                            .is_some_and(|age| age <= RECENT_PEER_MS)
-                }) {
-                    let request = SyncRequest::new(address, ADAPTER_ID)
-                        .with_expected_fingerprint(peer.fingerprint.clone())
-                        .with_expected_device_id(peer.device_id.clone())
-                        .with_cancel(cancel.clone());
-                    if engine.sync(&request).is_ok() {
-                        handler.touch(&peer.device_id, Some(address));
-                        settings::sync_optional(&settings, &settings_handler, &journal, peer);
-                        return cancel.check();
-                    }
-                    attempted.insert((peer.device_id.clone(), address));
-                    cancel.check()?;
+            let mut missing = Vec::new();
+            let exchange = |peer: &LinkedDevice, address: SocketAddr| -> Result<()> {
+                if peer.fingerprint.is_empty()
+                    || !handler
+                        .linked()
+                        .iter()
+                        .any(|d| d.device_id == peer.device_id && d.fingerprint == peer.fingerprint)
+                {
+                    return Err(Error::Protocol("peer is no longer linked".into()));
                 }
-            }
-            let discovered = engine
-                .discover_devices_with_timeout(Duration::from_secs(2))
-                .unwrap_or_default();
-            cancel.check()?;
-            let mut done = BTreeSet::new();
-            for d in discovered.iter().filter(|d| d.linked) {
-                cancel.check()?;
-                let Some(address) = d.address else { continue };
-                if done.contains(&d.identity.device_id) || !attempted.insert((d.identity.device_id.clone(), address)) {
-                    continue;
-                }
-                let known = handler
-                    .linked()
-                    .into_iter()
-                    .find(|x| x.device_id == d.identity.device_id);
-                let mut info = d.clone();
-                info.fingerprint = known.as_ref().map(|k| k.fingerprint.clone());
-                let request = SyncRequest::for_device(&info, ADAPTER_ID)?.with_cancel(cancel.clone());
-                if engine.sync(&request).is_ok() {
-                    done.insert(d.identity.device_id.clone());
-                    handler.touch(&d.identity.device_id, d.address);
-                    if let Some(peer) = known.as_ref() {
-                        settings::sync_optional(&settings, &settings_handler, &journal, peer);
-                    }
-                }
-            }
-            for d in handler.linked().into_iter().filter(|d| !done.contains(&d.device_id)) {
-                cancel.check()?;
-                let Some(addr) = d.address else { continue };
-                if !attempted.insert((d.device_id.clone(), addr)) {
-                    continue;
-                }
-                let req = SyncRequest::new(addr, ADAPTER_ID)
-                    .with_expected_fingerprint(d.fingerprint.clone())
-                    .with_expected_device_id(d.device_id.clone())
+                let request = SyncRequest::new(address, ADAPTER_ID)
+                    .with_expected_fingerprint(peer.fingerprint.clone())
+                    .with_expected_device_id(peer.device_id.clone())
                     .with_cancel(cancel.clone());
-                if engine.sync(&req).is_ok() {
-                    handler.touch(&d.device_id, Some(addr));
-                    settings::sync_optional(&settings, &settings_handler, &journal, &d);
+                engine.sync(&request)?;
+                handler.touch(&peer.device_id, Some(address));
+                let current = LinkedDevice {
+                    address: Some(address),
+                    ..peer.clone()
+                };
+                settings::sync_optional(&settings, &settings_handler, &journal, &current);
+                Ok(())
+            };
+            for peer in handler.linked() {
+                cancel.check()?;
+                if !peer.address.is_some_and(|addr| exchange(&peer, addr).is_ok()) {
+                    missing.push(peer);
+                }
+            }
+            cancel.check()?;
+            if !missing.is_empty() {
+                let discovered = engine
+                    .discover_devices_with_timeout(Duration::from_secs(2))
+                    .unwrap_or_default();
+                for peer in missing {
+                    for device in discovered.iter().filter(|d| d.identity.device_id == peer.device_id) {
+                        cancel.check()?;
+                        if let Some(addr) = device.address.filter(|addr| Some(*addr) != peer.address) {
+                            if exchange(&peer, addr).is_ok() {
+                                break;
+                            }
+                        }
+                    }
                 }
             }
             cancel.check()
         })
+    }
+    /// The socket source port is ephemeral. Learn only the authenticated IP,
+    /// retaining a working explicit route on the same interface.
+    pub fn received_from(&self, device: &DeviceInfo, discovered: &[DeviceInfo]) {
+        let Some(source) = device.address else { return };
+        let Some(peer) = self
+            .devices()
+            .into_iter()
+            .find(|d| d.device_id == device.identity.device_id && Some(&d.fingerprint) == device.fingerprint.as_ref())
+        else {
+            return;
+        };
+        let advertised = discovered
+            .iter()
+            .filter(|d| d.identity.device_id == peer.device_id)
+            .filter_map(|d| d.address)
+            .find(|addr| addr.ip() == source.ip() && addr.port() != 0);
+        let port = advertised.or(peer.address).map(|a| a.port()).unwrap_or(DEFAULT_PORT);
+        self.handler
+            .touch(&peer.device_id, Some(SocketAddr::new(source.ip(), port)));
     }
     /// Syncs with one linked device at a known address (tests, manual addresses).
     pub fn sync_with(&self, device: &LinkedDevice) -> Result<Ticket> {
@@ -832,21 +904,39 @@ impl P2p {
                 .with_expected_device_id(device.device_id.clone()),
         )
     }
+    /// Browse outside the serial transfer queue. A running search must not
+    /// hold up a link request or an edit to an already authenticated peer.
+    pub fn browse(&self) -> Vec<DeviceInfo> {
+        let linked = self.devices();
+        let mut ids = BTreeSet::new();
+        libresync::discover_devices(APP_ID, Duration::from_secs(2), DEFAULT_PORT)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|d| d.identity.device_id != self.identity.device_id && ids.insert(d.identity.device_id.clone()))
+            .map(|d| DeviceInfo {
+                linked: linked.iter().any(|peer| peer.device_id == d.identity.device_id),
+                identity: d.identity,
+                address: Some(d.address),
+                last_seen: Some(std::time::SystemTime::now()),
+                fingerprint: None,
+            })
+            .collect()
+    }
     pub fn discover(&self) -> Result<Ticket> {
         self.engine.try_discover(Duration::from_secs(2))
     }
     /// Opens a five-minute window in which one device may link using the returned code.
-    pub fn begin_pairing(&self) -> String {
+    pub fn begin_pairing(&self) -> Result<String> {
         let mut bytes = [0u8; 4];
         std::fs::File::open("/dev/urandom")
             .and_then(|mut f| f.read_exact(&mut bytes))
-            .ok();
+            .map_err(io)?;
         let n = u32::from_le_bytes(bytes) % 1_000_000;
         let code = format!("{n:06}");
         if let Ok(mut p) = self.handler.pairing.lock() {
             *p = Some((code.clone(), Instant::now() + PAIRING_WINDOW));
         }
-        code
+        Ok(code)
     }
     /// Opens the pairing window with a given code (scripted tests).
     pub fn begin_pairing_with(&self, code: &str) {
@@ -862,28 +952,42 @@ impl P2p {
     /// Requests a link with the device at `address` using the code shown on it.
     /// Finish with [`P2p::link_finished`] when `Event::LinkFinished` arrives.
     pub fn link(&self, address: SocketAddr, code: &str) -> Result<Ticket> {
-        if let Ok(mut e) = self.handler.entered.lock() {
-            *e = Some(code.trim().replace(' ', ""));
+        let mut entered = self
+            .handler
+            .entered
+            .lock()
+            .map_err(|_| Error::Protocol("pairing unavailable".into()))?;
+        if entered.is_some() {
+            return Err(Error::Protocol("pairing already in progress".into()));
         }
-        self.engine.try_request_link(address)
+        *entered = Some(code.trim().replace(' ', ""));
+        self.engine.try_request_link(address).inspect_err(|_| *entered = None)
     }
-    pub fn link_finished(&self, device: Option<&DeviceInfo>) {
+    pub fn link_finished(&self, device: Option<&DeviceInfo>) -> Result<()> {
         if let Ok(mut e) = self.handler.entered.lock() {
             *e = None;
         }
         if let Some(d) = device {
+            self.end_pairing();
             self.handler
-                .remember(&d.identity, d.fingerprint.as_deref().unwrap_or(""), d.address);
+                .remember(&d.identity, d.fingerprint.as_deref().unwrap_or(""), d.address)?;
         }
+        Ok(())
     }
     pub fn devices(&self) -> Vec<LinkedDevice> {
         self.handler.linked()
     }
-    pub fn unlink(&self, device_id: &str) {
-        if let Ok(mut d) = self.handler.devices.lock() {
-            d.linked.retain(|x| x.device_id != device_id);
-            self.handler.save_devices(&d);
-        }
+    pub fn unlink(&self, device_id: &str) -> Result<()> {
+        let mut live = self
+            .handler
+            .devices
+            .lock()
+            .map_err(|_| Error::Protocol("device list unavailable".into()))?;
+        let mut candidate = live.clone();
+        candidate.linked.retain(|x| x.device_id != device_id);
+        self.handler.save_devices(&candidate)?;
+        *live = candidate;
+        Ok(())
     }
     /// Persists the engine state (call after syncs; the engine keeps it in memory).
     pub fn save_state(&self) -> Result<Ticket> {

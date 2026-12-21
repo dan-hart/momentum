@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import struct MomentumCore.NearbyDevice
+import func MomentumCore.nearbyAddresses
 import MomentumKit
 import MomentumMobile
 import SwiftUI
@@ -777,6 +778,11 @@ struct LibreSyncSettings: View {
             .navigationBarTitleDisplayMode(.inline)
             .momentumNavigationCanvas()
             .task { if automaticallyPairs { _ = await state.beginPairing() } }
+            .task(id: state.pairingCode) {
+                guard automaticallyPairs, let code = state.pairingCode else { return }
+                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                if state.pairingCode == code { await state.endPairing() }
+            }
             .onDisappear { if automaticallyPairs { Task { await state.endPairing() } } }
             .sheet(isPresented: Binding(get: { linking != nil }, set: { if !$0 { linking = nil } })) {
                 if let device = linking {
@@ -800,18 +806,12 @@ struct LibreSyncDeviceList: View {
     @Bindable var state: NearbyLifecycle
     @Binding var linking: NearbyDevice?
     @Binding var unlinking: NearbyDevice?
+    @State private var manual = false
 
     var body: some View {
         Form {
             Section("This Device") {
-                LabeledContent(state.info?.deviceName ?? String(localized: "This Device")) {
-                    if let port = state.info?.port {
-                        Text("Listening on port \(port)")
-                            .foregroundStyle(AccentTheme.secondaryText)
-                    } else {
-                        Text("Starting…").foregroundStyle(AccentTheme.secondaryText)
-                    }
-                }
+                Text(state.info?.deviceName ?? String(localized: "This Device"))
                 if let code = state.pairingCode {
                     LabeledContent("Pairing Code") {
                         Text(formatted(code))
@@ -820,42 +820,59 @@ struct LibreSyncDeviceList: View {
                             .accessibilityLabel("Pairing code \(code.map(String.init).joined(separator: " "))")
                     }
                 }
+                Button("Show a new code") { Task { await state.beginPairing() } }
+                    .disabled(state.info == nil)
             }
 
-            Section {
-                if state.discovered.isEmpty {
-                    Label("Searching for nearby devices…", systemImage: "antenna.radiowaves.left.and.right")
-                        .foregroundStyle(AccentTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(state.discovered, id: \.deviceId) { device in
-                    Button {
-                        linking = device
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Image(systemName: "iphone.gen3")
-                                .foregroundStyle(.tint)
-                                .frame(width: 28)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(verbatim: device.name).foregroundStyle(Color.primary)
-                                if let address = device.address {
-                                    Text(verbatim: address)
-                                        .mobileFont(.footnote)
-                                        .foregroundStyle(AccentTheme.secondaryText)
-                                }
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                        }
-                            .frame(minHeight: 44)
+            if state.pairingCode != nil {
+                Section {
+                    if state.pairingFailed {
+                        AccessibleErrorMessage("Check the address and the other device’s code, then try again.")
                     }
-                    .disabled(device.address == nil)
-                    .accessibilityLabel("Link with \(device.name)")
+                    if state.discovered.isEmpty {
+                        Label("Searching for nearby devices…", systemImage: "antenna.radiowaves.left.and.right")
+                            .foregroundStyle(AccentTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(state.discovered, id: \.deviceId) { device in
+                        Button {
+                            linking = device
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Image(systemName: "iphone.gen3")
+                                    .foregroundStyle(.tint)
+                                    .frame(width: 28)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: device.name).foregroundStyle(Color.primary)
+                                    if let address = device.address {
+                                        Text(verbatim: address)
+                                            .mobileFont(.footnote)
+                                            .foregroundStyle(AccentTheme.secondaryText)
+                                    }
+                                }
+                                .fixedSize(horizontal: false, vertical: true)
+                            }
+                                .frame(minHeight: 44)
+                        }
+                        .disabled(device.address == nil)
+                        .accessibilityLabel("Link with \(device.name)")
+                    }
+                    Button("Link by IP address", systemImage: "network") { manual = true }
+                        .sheet(isPresented: $manual) {
+                            LibreSyncLinkSheet(state: state, device: nil) { manual = false }
+                        }
+                    DisclosureGroup("This device’s addresses") {
+                        ForEach(nearbyAddresses(port: state.info?.port ?? 0), id: \.self) { address in
+                            Text(verbatim: address).monospacedDigit().textSelection(.enabled)
+                        }
+                    }
+                } header: { Text("Nearby Devices").mobileFont(.footnote) }
+                footer: {
+                    Text("Open this screen on another Momentum device, then enter its six-digit code here.").mobileFont(.footnote)
+                        .foregroundStyle(AccentTheme.secondaryText)
                 }
-            } header: { Text("Nearby Devices").mobileFont(.footnote) }
-            footer: {
-                Text("Open this screen on another Momentum device, then enter its six-digit code here.").mobileFont(.footnote)
-                    .foregroundStyle(AccentTheme.secondaryText)
+
             }
 
             Section("Linked Devices") {
@@ -899,7 +916,9 @@ struct LibreSyncDeviceList: View {
 
 private struct LibreSyncLinkSheet: View {
     @Bindable var state: NearbyLifecycle
-    let device: NearbyDevice
+    let device: NearbyDevice?
+    @State private var manualAddress = ""
+    private var address: String { device?.address ?? manualAddress }
     let dismiss: () -> Void
     @State private var code = ""
     @State private var saving = false
@@ -909,8 +928,15 @@ private struct LibreSyncLinkSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Enter the six-digit pairing code shown on \(device.name).")
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let device {
+                        Text("Enter the six-digit pairing code shown on \(device.name).")
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Use the other device’s LAN or Tailscale address. Include the port if shown.")
+                        TextField("IP address", text: $manualAddress)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .keyboardType(.numbersAndPunctuation)
+                    }
                     TextField("Pairing Code", text: $code)
                         .mobileFont()
                         .keyboardType(.numberPad)
@@ -933,13 +959,13 @@ private struct LibreSyncLinkSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Link", systemImage: "link") {
-                        guard let address = device.address else { return }
+                        let address = self.address
                         saving = true
                         failed = false
                         Task {
                             do {
                                 try await state.link(address: address,
-                                                     code: code.filter(\.isNumber))
+                                                     code: code)
                                 dismiss()
                             } catch {
                                 failed = true
@@ -947,7 +973,7 @@ private struct LibreSyncLinkSheet: View {
                             }
                         }
                     }
-                    .disabled(code.filter(\.isNumber).count != 6 || saving || device.address == nil)
+                    .disabled(code.filter(\.isNumber).count != 6 || saving || address.isEmpty)
                 }
             }
             .disabled(saving)

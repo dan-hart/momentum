@@ -395,4 +395,10 @@
         <item quantity="other">%d Aufgaben erledigt</item>
     </plurals>
     <string name="accomplishments_celebration_announcement">Wir feiern deine erledigten Aufgaben</string>
+    <string name="pair_hint">Öffne auf beiden Geräten „Geräte in der Nähe“. Wähle hier das andere Gerät und gib seinen Code innerhalb von fünf Minuten ein.</string>
+    <string name="pair_search">Suche nach Geräten in diesem Netzwerk…</string>
+    <string name="pair_address_hint">Gib die LAN- oder Tailscale-Adresse des anderen Geräts ein. Unten stehen die Adressen dieses Geräts.</string>
+    <string name="pair_manual">Über IP-Adresse koppeln</string>
+    <string name="pair_with">Code von %1$s eingeben</string>
+    <string name="pair_linked">Gekoppelte Geräte</string>
 </resources>

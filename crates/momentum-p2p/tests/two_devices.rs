@@ -45,23 +45,24 @@ fn link_exchange_and_bootstrap() {
     let (b, _db) = node("beta");
 
     // Wrong code is refused.
-    let _ = a.begin_pairing();
-    b.link(addr_of(&a), "000000").unwrap();
+    let code = a.begin_pairing().unwrap();
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    b.link(addr_of(&a), wrong).unwrap();
     let e = wait_for(&b, |e| matches!(e, Event::LinkFinished { .. }));
     if let Event::LinkFinished { device, .. } = &e {
         assert!(device.is_none(), "wrong code must not link");
     }
-    b.link_finished(None);
+    b.link_finished(None).unwrap();
     assert!(a.devices().is_empty());
 
     // Right code links both sides, with fingerprints pinned.
-    let code = a.begin_pairing();
+    let code = a.begin_pairing().unwrap();
     b.link(addr_of(&a), &code).unwrap();
     let e = wait_for(&b, |e| matches!(e, Event::LinkFinished { .. }));
     let Event::LinkFinished { device: Some(dev), .. } = e else {
         panic!("link failed: {e:?}")
     };
-    b.link_finished(Some(&dev));
+    b.link_finished(Some(&dev)).unwrap();
     a.end_pairing();
     assert_eq!(a.devices().len(), 1);
     assert_eq!(b.devices().len(), 1);
@@ -119,13 +120,13 @@ fn link_exchange_and_bootstrap() {
 
     // A third device links to B and bootstraps from the snapshot plus both ops.
     let (c, _dc) = node("gamma");
-    let code = b.begin_pairing();
+    let code = b.begin_pairing().unwrap();
     c.link(addr_of(&b), &code).unwrap();
     let e = wait_for(&c, |e| matches!(e, Event::LinkFinished { .. }));
     let Event::LinkFinished { device: Some(dev), .. } = e else {
         panic!("link failed: {e:?}")
     };
-    c.link_finished(Some(&dev));
+    c.link_finished(Some(&dev)).unwrap();
     let to_b = LinkedDevice {
         address: Some(addr_of(&b)),
         ..c.devices()[0].clone()
@@ -140,8 +141,26 @@ fn link_exchange_and_bootstrap() {
     assert_eq!(ids, want);
     assert_eq!(snap_c.unwrap().origin, "dev-alpha");
 
+    // Adding a third device must not rotate the key out from under the
+    // original pair. A fresh operation forces real payload decryption.
+    let (more, action) = task_op("dev-beta", "after third link");
+    assert!(b.publish(&more, &action));
+    b.sync_with(&to_a).unwrap();
+    let result = wait_for(&b, |e| matches!(e, Event::SyncFinished { .. }));
+    assert!(
+        matches!(
+            result,
+            Event::SyncFinished {
+                result: SyncResult::Success,
+                ..
+            }
+        ),
+        "original pair broke"
+    );
+    assert!(a.inbox().0.iter().any(|op| op.id == more.id));
+
     // Unlinking stops the next exchange.
-    b.unlink(&c.identity().device_id);
+    b.unlink(&c.identity().device_id).unwrap();
     c.sync_with(&to_b).unwrap();
     let e = wait_for(&c, |e| matches!(e, Event::SyncFinished { .. }));
     assert!(
@@ -154,4 +173,20 @@ fn link_exchange_and_bootstrap() {
         ),
         "{e:?}"
     );
+}
+
+#[test]
+fn stopping_an_idle_listener_releases_its_port_without_another_peer() {
+    let (send, done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for _ in 0..12 {
+            let (peer, _dir) = node("idle");
+            let addr = peer.listen_addr();
+            peer.shutdown();
+            let _released = std::net::TcpListener::bind(addr).expect("stop must release the listener");
+        }
+        send.send(()).unwrap();
+    });
+    done.recv_timeout(Duration::from_secs(10))
+        .expect("idle shutdown stalled");
 }

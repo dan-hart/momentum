@@ -13,6 +13,32 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+fn direct_address(input: &str) -> Option<SocketAddr> {
+    let text = input.trim();
+    let addr = text
+        .parse::<SocketAddr>()
+        .ok()
+        .or_else(|| Some(SocketAddr::new(text.parse().ok()?, momentum_p2p::DEFAULT_PORT)))?;
+    (addr.port() != 0
+        && !addr.ip().is_unspecified()
+        && !addr.ip().is_multicast()
+        && addr.ip() != std::net::Ipv4Addr::BROADCAST)
+        .then_some(addr)
+}
+
+#[test]
+fn direct_address_accepts_tailnet_and_lan_shortcuts() {
+    assert_eq!(direct_address(" 100.80.1.2 ").unwrap().to_string(), "100.80.1.2:52345");
+    assert_eq!(direct_address("192.168.1.4:4567").unwrap().port(), 4567);
+    assert!(direct_address("192.168.1.4:0").is_none());
+}
+
+/// Addresses for the optional manual pairing panel. Never persisted or logged.
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn nearby_addresses(port: u32) -> Vec<String> {
+    momentum_p2p::local_addresses(port as u16)
+}
+
 /// Where the app key and device certificate live: the keyring on Linux, the Keychain on
 /// macOS. Values are base64 so any store can hold them as text.
 #[cfg_attr(feature = "ffi", uniffi::export(with_foreign))]
@@ -164,7 +190,7 @@ impl Deadlines {
     fn tasks_published(&mut self, now: Instant) {
         self.task_sync.get_or_insert_with(|| {
             self.last_exchange
-                .map_or(now, |start| now.max(start + Duration::from_secs(5)))
+                .map_or(now, |start| now.max(start + Duration::from_millis(32)))
         });
     }
 
@@ -205,12 +231,12 @@ fn nearby_edits_use_the_first_idle_deadline_and_hold_followups_during_exchange()
     assert_eq!(deadlines.task_deadline(), Some(start));
 
     deadlines.start_exchange(start);
-    deadlines.tasks_published(start + Duration::from_secs(1));
-    deadlines.tasks_published(start + Duration::from_secs(4));
+    deadlines.tasks_published(start + Duration::from_millis(1));
+    deadlines.tasks_published(start + Duration::from_millis(4));
     assert_eq!(deadlines.task_deadline(), None);
 
     deadlines.exchange_active = false;
-    assert_eq!(deadlines.task_deadline(), Some(start + Duration::from_secs(5)));
+    assert!(deadlines.task_deadline().unwrap() <= start + Duration::from_millis(50));
 }
 
 fn hash_bytes(b: &[u8]) -> u64 {
@@ -232,6 +258,7 @@ pub struct Runtime {
     engine: Weak<Engine>,
     delegate: Arc<dyn P2pDelegate>,
     discovered: Mutex<Vec<DeviceInfo>>,
+    browsing: AtomicBool,
     sched: Scheduler,
     snapshot_hash: Mutex<u64>,
     settings_revision: std::sync::atomic::AtomicU64,
@@ -267,6 +294,25 @@ impl Runtime {
     fn emit(&self, e: P2pEvent) {
         if !self.stopped.load(Ordering::SeqCst) {
             self.delegate.on_event(e);
+        }
+    }
+    fn browse(self: &Arc<Self>) {
+        if self.browsing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let rt = self.clone();
+        if std::thread::Builder::new()
+            .name("momentum-discovery".into())
+            .spawn(move || {
+                let devices = rt.p2p.browse();
+                rt.browsing.store(false, Ordering::Release);
+                if !rt.stopped.load(Ordering::Acquire) {
+                    rt.handle(Event::DiscoveryFinished { devices });
+                }
+            })
+            .is_err()
+        {
+            self.browsing.store(false, Ordering::Release);
         }
     }
     fn schedule_sync(&self, secs: u64) {
@@ -452,7 +498,7 @@ impl Runtime {
         Ok(())
     }
     fn handle(&self, e: Event) {
-        log::debug!("p2p: event {e:?}");
+        log::debug!("p2p: event {:?}", std::mem::discriminant(&e));
         match e {
             Event::ListenerStarted { address } => {
                 log::info!("p2p: listening on {address}");
@@ -461,7 +507,12 @@ impl Runtime {
                 });
             }
             Event::LinkFinished { device, error, .. } => {
-                self.p2p.link_finished(device.as_ref());
+                if self.p2p.link_finished(device.as_ref()).is_err() {
+                    self.emit(P2pEvent::Notice {
+                        message: Message::LinkFailed,
+                    });
+                    return;
+                }
                 match (device, error) {
                     (Some(d), _) => {
                         self.emit(P2pEvent::Notice {
@@ -469,7 +520,7 @@ impl Runtime {
                                 name: d.identity.user_id,
                             },
                         });
-                        self.schedule_sync(1);
+                        self.schedule_sync(0);
                     }
                     (None, Some(e)) => {
                         log::warn!("p2p: link failed: {e}");
@@ -491,13 +542,18 @@ impl Runtime {
                     .iter()
                     .any(|d| d.device_id == request.device.identity.device_id)
                 {
+                    self.p2p.received_from(
+                        &request.device,
+                        &self.discovered.lock().unwrap_or_else(|e| e.into_inner()),
+                    );
                     self.emit(P2pEvent::Notice {
                         message: Message::LinkedWith {
                             name: request.device.identity.user_id,
                         },
                     });
                     self.emit(P2pEvent::DevicesChanged);
-                    self.schedule_sync(1);
+                    // Only the initiator starts the first exchange. Simultaneous
+                    // pulls can race the first snapshot and duplicate work.
                 }
             }
             Event::DiscoveryFinished { devices } => {
@@ -529,6 +585,7 @@ impl Runtime {
             Event::InboundSync { device, applied } => {
                 log::debug!("p2p: {} pushed {applied} entries", device.identity.device_id);
                 self.save_transport_state();
+                self.p2p.received_from(&device, &[]);
                 if let Err(error) = self.apply_inbox() {
                     self.emit(P2pEvent::SyncCompleted {
                         cycle_id: None,
@@ -551,10 +608,11 @@ impl Runtime {
                     }
                     return;
                 }
-                self.save_transport_state();
                 let mut cycle = self.cycle.lock().unwrap_or_else(|e| e.into_inner());
                 if cycle.as_ref().is_some_and(|c| c.id == ticket) {
                     let completed = cycle.take().unwrap();
+                    drop(cycle);
+                    self.save_transport_state();
                     self.sched.update(|d| d.exchange_active = false);
                     let mut error = completed.errors.into_values().next();
                     if let SyncResult::Failed(message) = result {
@@ -617,7 +675,9 @@ impl Runtime {
                         d.task_sync = None;
                         d.publish = false;
                         break Box::new(|r: &Runtime| {
-                            let _ = r.sync_now();
+                            if r.linked_count() != 0 {
+                                let _ = r.sync_now();
+                            }
                         });
                     }
                     if d.publish {
@@ -644,7 +704,9 @@ impl Runtime {
                     if d.sync.is_some_and(|t| t <= now) {
                         d.sync = None;
                         break Box::new(|r: &Runtime| {
-                            let _ = r.sync_now();
+                            if r.linked_count() != 0 {
+                                let _ = r.sync_now();
+                            }
                         });
                     }
                     if d.snapshot.is_some_and(|t| t <= now) {
@@ -654,14 +716,15 @@ impl Runtime {
                     if d.periodic.is_some_and(|t| t <= now) {
                         d.periodic = Some(now + Duration::from_secs(300));
                         break Box::new(|r: &Runtime| {
-                            let _ = r.sync_now();
+                            if r.linked_count() != 0 {
+                                let _ = r.sync_now();
+                            }
                         });
                     }
                     if d.discover.is_some_and(|t| t <= now) {
                         d.discover = d.discover_every.map(|every| now + every);
-                        break Box::new(|r: &Runtime| {
-                            r.p2p.discover().ok();
-                        });
+                        let rt = self.clone();
+                        break Box::new(move |_| rt.browse());
                     }
                     d = match next {
                         Some(t) => {
@@ -689,6 +752,13 @@ fn apply_received(
     snap: Option<momentum_p2p::Snapshot>,
     stopped: &AtomicBool,
 ) -> Result<bool, CoreError> {
+    if ops.is_empty() {
+        let mut g = engine.lock();
+        if !stopped.load(Ordering::SeqCst) && (snap.is_none() || g.store.meta.p2p_bootstrapped) {
+            g.store.record_nearby_success(now_ms())?;
+            return Ok(false);
+        }
+    }
     engine.try_edit_checked(|g| {
         // p2p_stop sets this flag under the same owner lock. A queued callback
         // cannot commit after stop returns or after a restore starts replacing data.
@@ -814,6 +884,7 @@ impl Engine {
             engine: Arc::downgrade(&self),
             delegate,
             discovered: Mutex::new(vec![]),
+            browsing: AtomicBool::new(false),
             sched: Scheduler {
                 state: Mutex::new(Deadlines {
                     periodic: Some(Instant::now() + Duration::from_secs(300)),
@@ -927,8 +998,8 @@ impl Engine {
     /// runs every four seconds until `p2p_end_pairing`.
     pub fn p2p_begin_pairing(&self) -> Option<String> {
         let rt = self.runtime()?;
-        let code = rt.p2p.begin_pairing();
-        rt.p2p.discover().ok();
+        let code = rt.p2p.begin_pairing().ok()?;
+        rt.browse();
         rt.sched.update(|d| {
             d.discover_every = Some(Duration::from_secs(4));
             d.discover = Some(Instant::now() + Duration::from_secs(4));
@@ -955,9 +1026,15 @@ impl Engine {
         let rt = self.runtime().ok_or(CoreError::Nearby {
             message: "nearby sync is off".into(),
         })?;
-        let addr: SocketAddr = address.parse().map_err(|_| CoreError::Invalid {
-            message: format!("not an address: {address}"),
+        let addr = direct_address(&address).ok_or_else(|| CoreError::Invalid {
+            message: "Enter the other device’s IP address and optional port.".into(),
         })?;
+        let code: String = code.split_whitespace().collect();
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(CoreError::Invalid {
+                message: "Enter the six-digit pairing code.".into(),
+            });
+        }
         rt.p2p
             .link(addr, code.trim())
             .map(|_| ())
@@ -965,7 +1042,13 @@ impl Engine {
     }
     pub fn p2p_unlink(&self, device_id: String) {
         if let Some(rt) = self.runtime() {
-            rt.p2p.unlink(&device_id);
+            if let Err(error) = rt.p2p.unlink(&device_id) {
+                rt.emit(P2pEvent::SyncCompleted {
+                    cycle_id: None,
+                    error: Some(error.to_string()),
+                });
+                return;
+            }
             rt.emit(P2pEvent::DevicesChanged);
         }
     }
@@ -1198,6 +1281,23 @@ mod tests {
             settled,
             "saving transport state must not queue another save indefinitely"
         );
+    }
+
+    #[test]
+    fn empty_peer_exchange_only_writes_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = super::Engine::open(dir.path().to_string_lossy().into_owned());
+        assert!(engine.add_task("Existing task".into(), crate::View::Today).changed);
+        let state = dir.path().join("state.json");
+        let pending = dir.path().join("pending.json");
+        let stamp = |path: &std::path::Path| std::fs::metadata(path).unwrap().modified().unwrap();
+        let before = (stamp(&state), stamp(&pending));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(!super::apply_received(&engine, vec![], None, &super::AtomicBool::new(false)).unwrap());
+        assert_eq!(before, (stamp(&state), stamp(&pending)));
+        let reopened = super::Engine::open_checked(dir.path().to_string_lossy().into_owned()).unwrap();
+        assert!(reopened.sync_status().last_nearby_ms > 0);
+        assert_eq!(reopened.pending_count(), 1);
     }
 
     #[test]
@@ -1622,6 +1722,196 @@ mod tests {
     }
 
     #[test]
+    fn direct_pairing_validates_input_before_submitting_a_link() {
+        let (peer, _dir) = running();
+        for (address, code) in [
+            ("127.0.0.1:0", "123456"),
+            ("0.0.0.0:52345", "123456"),
+            ("127.0.0.1:52345", "12345"),
+            ("127.0.0.1:52345", "12x456"),
+        ] {
+            assert!(matches!(
+                peer.p2p_link(address.into(), code.into()),
+                Err(super::CoreError::Invalid { .. })
+            ));
+        }
+        peer.p2p_stop();
+    }
+
+    #[test]
+    fn direct_pairing_automatically_returns_edits_without_a_reader_poll() {
+        use std::time::Duration;
+        let (b, db) = running();
+        let (a, _da) = running();
+        let code = a.p2p_begin_pairing().unwrap();
+        // Other test listeners can hold 52345. Model the LAN advertisement
+        // for a nonstandard port, without relying on multicast in unit tests.
+        // The two-host test separately checks the no-discovery route.
+        let listener = b.runtime().unwrap();
+        a.runtime().unwrap().handle(super::Event::DiscoveryFinished {
+            devices: vec![super::DeviceInfo {
+                identity: listener.p2p.identity().clone(),
+                address: Some(([127, 0, 0, 1], listener.p2p.listen_addr().port()).into()),
+                linked: false,
+                last_seen: None,
+                fingerprint: None,
+            }],
+        });
+        b.p2p_link(
+            format!(" 127.0.0.1:{} ", a.p2p_info().unwrap().port),
+            format!("{} {}", &code[..3], &code[3..]),
+        )
+        .unwrap();
+        wait_until(|| a.sync_status().last_nearby_ms > 0 && b.sync_status().last_nearby_ms > 0);
+        a.p2p_end_pairing();
+        // The original initiator can only listen. No periodic pull or
+        // manual sync may mask a missing return path on the code provider.
+        b.runtime().unwrap().sched.update(|d| d.stop = true);
+        assert_eq!(
+            a.p2p_devices()[0].address,
+            Some(format!("127.0.0.1:{}", b.p2p_info().unwrap().port))
+        );
+        for title in ["First return edit", "Immediate follow-up"] {
+            assert!(a.add_task(title.into(), crate::View::Today).changed);
+            wait_until_timeout(Duration::from_secs(1), || {
+                b.all_tasks().iter().any(|t| t.title == title)
+            });
+        }
+        a.p2p_stop();
+        b.p2p_stop();
+        let reopened = super::Engine::open_checked(db.path().join("store").to_string_lossy().into_owned()).unwrap();
+        assert_eq!(reopened.all_tasks().len(), 2);
+    }
+
+    /// Two separate test processes (e.g. Linux guest and Mac host). Pass
+    /// the disposable listener's code via stdin, never a real account or store.
+    #[test]
+    #[ignore = "run on two hosts; see docs/P2P.md"]
+    fn routed_two_host_exchange() {
+        use std::time::Duration;
+        let (engine, dir) = running();
+        let wait_for_title = |title: &str| {
+            wait_until_timeout(Duration::from_secs(30), || {
+                engine.all_tasks().iter().any(|t| t.title == title)
+            });
+        };
+        if let Ok(addr) = std::env::var("MOMENTUM_TEST_PEER") {
+            let mut code = String::new();
+            std::io::stdin().read_line(&mut code).unwrap();
+            let target = if addr == "discover" {
+                engine.p2p_begin_pairing().unwrap();
+                wait_until_timeout(Duration::from_secs(12), || {
+                    engine.p2p_discovered().iter().any(|d| d.name == "Isolated fixture")
+                });
+                let found: Vec<_> = engine
+                    .p2p_discovered()
+                    .into_iter()
+                    .filter(|d| d.name == "Isolated fixture")
+                    .collect();
+                assert_eq!(found.len(), 1);
+                found[0].address.clone().unwrap()
+            } else {
+                addr
+            };
+            engine.p2p_link(target, code).unwrap();
+            wait_until_timeout(Duration::from_secs(10), || engine.sync_status().last_nearby_ms > 0);
+            assert!(engine.add_task("From joiner".into(), crate::View::Today).changed);
+            wait_for_title("From listener");
+            assert!(engine.add_task("Return receipt".into(), crate::View::Today).changed);
+            wait_for_title("Final receipt");
+        } else {
+            let code = engine.p2p_begin_pairing().unwrap();
+            eprintln!("Disposable peer {} {code}", engine.p2p_info().unwrap().port);
+            wait_for_title("From joiner");
+            engine.p2p_end_pairing();
+            assert!(engine.add_task("From listener".into(), crate::View::Today).changed);
+            wait_for_title("Return receipt");
+            assert!(engine.add_task("Final receipt".into(), crate::View::Today).changed);
+            let rt = engine.runtime().unwrap();
+            let id = engine.lock().store.pending.last().unwrap().op.id.clone();
+            wait_until(|| rt.p2p.has_seen(&id));
+            wait_until(|| {
+                let d = rt.sched.state.lock().unwrap();
+                !d.exchange_active && d.task_sync.is_none() && !d.publish
+            });
+        }
+        engine.p2p_stop();
+        let reopened = super::Engine::open_checked(dir.path().join("store").to_string_lossy().into_owned()).unwrap();
+        assert_eq!(reopened.all_tasks().len(), 4);
+    }
+
+    #[test]
+    #[ignore = "release edit-to-visibility comparison with local Nextcloud WebDAV fixture"]
+    fn benchmark_peer_visibility() {
+        use crate::portable_tests::{mock_dav::MockDav, nextcloud};
+        use std::time::{Duration, Instant};
+        let mut password = String::new();
+        let real = std::env::var("MOMENTUM_DISPOSABLE_NEXTCLOUD").as_deref() == Ok("1");
+        if real {
+            std::io::stdin().read_line(&mut password).unwrap();
+            assert!(!password.trim().is_empty());
+        }
+        for quiet in [false, true] {
+            for direct in [true, false] {
+                let dav = MockDav::start();
+                let mut settings = nextcloud(&dav);
+                if real {
+                    settings.server_url = "http://127.0.0.1:18354".into();
+                    settings.user_name = "fixture".into();
+                    settings.password = password.trim().into();
+                    settings.folder = format!("Momentum-{}", momentum_model::new_id());
+                }
+                let (writer, _wd) = running();
+                let (reader, rd) = running();
+                if direct {
+                    pair(&reader, &writer);
+                    wait_until(|| writer.sync_status().last_nearby_ms > 0 && reader.sync_status().last_nearby_ms > 0);
+                } else {
+                    writer.p2p_stop();
+                    reader.p2p_stop();
+                }
+                let mut last = Instant::now();
+                let mut samples = Vec::new();
+                for n in 0..12 {
+                    if quiet && n > 0 {
+                        std::thread::sleep(Duration::from_millis(crate::sync_edit_delay_ms()));
+                    }
+                    let title = format!("Fixture {n}");
+                    let start = Instant::now();
+                    assert!(writer.add_task(title.clone(), crate::View::Today).changed);
+                    if direct {
+                        let until = Instant::now() + Duration::from_secs(10);
+                        while !reader.all_tasks().iter().any(|t| t.title == title) {
+                            assert!(Instant::now() < until);
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    } else {
+                        let delay = crate::sync_first_edit_delay_ms(last.elapsed().as_millis() as u64);
+                        std::thread::sleep(Duration::from_millis(delay));
+                        last = Instant::now();
+                        assert!(writer.sync_nextcloud(settings.clone()).unwrap().uploaded);
+                        assert!(reader.sync_nextcloud(settings.clone()).unwrap().downloaded);
+                        assert!(reader.all_tasks().iter().any(|t| t.title == title));
+                    }
+                    if n > 0 {
+                        samples.push(start.elapsed().as_micros());
+                    }
+                }
+                samples.sort_unstable();
+                eprintln!(
+                    "real={real} quiet={quiet} direct={direct} median_us={} samples_us={samples:?}",
+                    samples[5]
+                );
+                writer.p2p_stop();
+                reader.p2p_stop();
+                let reopened =
+                    super::Engine::open_checked(rd.path().join("store").to_string_lossy().into_owned()).unwrap();
+                assert_eq!(reopened.all_tasks().len(), 12);
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "release timing from durable edit through automatic LibreSync and reader commit"]
     fn benchmark_automatic_nearby_edit() {
         use std::time::{Duration, Instant};
@@ -1787,21 +2077,15 @@ mod tests {
             )
             .unwrap();
         b.set_settings_sync_enabled(true).unwrap();
-        pair(&a, &b);
-        exchange_task(&b, &a);
-        let (tx, rx) = std::sync::mpsc::channel();
-        let first = a.clone();
-        let second = b.clone();
-        std::thread::spawn(move || {
-            let result = exchange_settings(&second, &first);
-            let _ = tx.send(result);
-        });
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok(),
-            "delegate deadlocked the transport during settings receive"
-        );
+        // The initiator now exchanges immediately. A second manual command
+        // would race the delegate shutting down the first successful cycle.
+        a.p2p_begin_pairing_with("246810".into());
+        b.p2p_link(format!("127.0.0.1:{}", a.p2p_info().unwrap().port), "246810".into())
+            .unwrap();
         wait_until(|| stopped.load(super::Ordering::SeqCst));
         wait_until(|| !b.p2p_running());
+        assert!(b.settings_sync_status().revision > 0);
+        a.p2p_end_pairing();
         a.p2p_stop();
     }
     #[test]

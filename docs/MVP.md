@@ -488,15 +488,21 @@ Sync is off by default; exactly one provider is selected at a time.
   lacks without emitting ops. `meta.p2p_bootstrapped` then blocks later snapshots so they
   cannot resurrect deleted items.
 - **Bounded history.** A device tombstones its own ops older than 30 days.
-- **Linking.** Trust on first use guarded by a six-digit code valid five minutes while
-  the Nearby Devices dialog is open (`DeviceHandler::pairing_secret`). Both sides pin the
+- **Linking.** Trust on first use guarded by a single-use six-digit code valid five minutes while
+  the Nearby Devices dialog is open (`DeviceHandler::approve_pairing`). Both sides pin the
   peer certificate fingerprint; a changed fingerprint is refused and reported. The device
   list (`p2p/devices.json`) keeps name, fingerprint, last address and last-seen time.
-- **Scheduling.** Sync five seconds after local ops are published, every five minutes,
-  three seconds after start, and with Sync Now. Each pass discovers via mDNS (2 s) and
-  syncs with every linked device found, then tries linked devices that did not answer at
-  their last known address (overlay networks). The listener accepts inbound syncs at any
-  time; `Event::InboundSync` and `SyncFinished` drain the inbox on the main loop.
+- **Discovery and routing.** Pick a nearby device or enter its LAN or tailnet IP
+  and optional port. Use the authenticated remote IP for the return route with
+  the matching advertised port, saved port or 52345. Try each pinned address
+  first. Retry missing peers through discovery. A failed advertisement must
+  leave direct pairing available.
+- **Scheduling.** Start an exchange on link and on local task publication.
+  Coalesce rapid edits with a minimum 32 ms between automatic task starts.
+  Keep the three-second startup check, five-minute catch-up and Sync Now.
+  Pairing discovery runs independently. The listener accepts inbound syncs
+  while active. Commit changes before acknowledging the inbox and update
+  only metadata on empty exchanges.
 - **Keys.** App key and device certificate/key in the keyring (`p2p-app-key`,
   `p2p-device-cert`, `p2p-device-key`, base64). Engine state encrypted at
   `p2p/state.bin`; journal at `p2p/journal.json`.

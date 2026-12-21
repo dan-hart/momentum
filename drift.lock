@@ -103,7 +103,7 @@ sig = "2d882858024bbf5d"
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "crates/momentum-core/src/p2p.rs"
-sig = "0ac5d18420265979"
+sig = "f156f05083de0b1c"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
@@ -148,7 +148,7 @@ sig = "91a2453562dc2fd7"
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "crates/momentum-store/src/lib.rs"
-sig = "6b42031490665c7d"
+sig = "bb6314be9a3f0f79"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"
@@ -193,7 +193,7 @@ sig = "4aa143a5828ab3ac"
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "macos/Packages/MomentumKit/Sources/MomentumKit/AppState.swift"
-sig = "a75f7839d54daa3c"
+sig = "73beec25782407dc"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"

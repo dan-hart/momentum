@@ -246,6 +246,17 @@ impl Store {
     pub fn save_portable(&self, portable: &[u8]) -> std::io::Result<()> {
         self.commit(None, |dir| durability::save_portable_only(dir, portable, &self.meta))
     }
+    /// An empty authenticated exchange changes only the success timestamp
+    /// and retires receipts from the previously acknowledged inbox.
+    pub fn record_nearby_success(&mut self, timestamp: u64) -> std::io::Result<()> {
+        let mut meta = self.meta.clone();
+        meta.last_nearby_ms = timestamp;
+        meta.p2p_applied_ops.clear();
+        let bytes = serde_json::to_vec(&meta)?;
+        self.commit(None, |dir| durability::save_metadata(dir, &bytes))?;
+        self.meta = meta;
+        Ok(())
+    }
     /// An unchanged network poll changes only its success timestamp. Keep task and
     /// pending files intact, and publish the timestamp only after an atomic write.
     pub fn record_nextcloud_success(&mut self, timestamp: u64) -> std::io::Result<()> {

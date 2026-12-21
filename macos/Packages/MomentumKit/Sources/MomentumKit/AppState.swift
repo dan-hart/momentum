@@ -110,6 +110,7 @@ public final class AppState {
     public private(set) var quickAddFocusRequest = 0
     public private(set) var todayOpenCount: UInt32 = 0
     public private(set) var pairingCode: String?
+    public private(set) var pairingFailed = false
     public private(set) var p2pInfo: P2pInfo?
     public private(set) var nearbyLinked: [NearbyDevice] = []
     public private(set) var nearbyDiscovered: [NearbyDevice] = []
@@ -1409,6 +1410,13 @@ public final class AppState {
             refreshDevices()
             syncStatus = engine.syncStatus()
         case .notice(let message):
+            switch message {
+            case .linkedWith:
+                pairingFailed = false
+                devicesClosed()
+            case .linkFailed, .linkDeclined: pairingFailed = true
+            default: break
+            }
             toast(Strings.message(message))
         }
     }
@@ -1422,6 +1430,8 @@ public final class AppState {
             toast(String(localized: "Turn on nearby sync in Settings first.", bundle: .module))
             return
         }
+        if !engine.p2pRunning() { applyP2pSetting(manual: true) }
+        pairingFailed = false
         pairingCode = engine.p2pBeginPairing()
         p2pInfo = engine.p2pInfo()
         refreshDevices()
@@ -1435,10 +1445,15 @@ public final class AppState {
     }
     public func link(_ device: NearbyDevice, code: String) {
         guard let address = device.address else { return }
+        link(address: address, code: code)
+    }
+    public func link(address: String, code: String) {
+        pairingFailed = false
         do {
             try engine.p2pLink(address: address, code: code)
             toast(Strings.message(.linking))
         } catch {
+            pairingFailed = true
             toast(Strings.error(error))
         }
     }

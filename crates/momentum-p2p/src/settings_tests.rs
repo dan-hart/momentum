@@ -44,16 +44,20 @@ fn node(dir: &Path, id: &str) -> P2p {
 }
 fn trust(a: &P2p, b: &P2p) {
     b.handler.set_app_key(&a.handler.app_key().unwrap()).unwrap();
-    a.handler.remember(
-        &b.identity,
-        &b.handler.device_keys().unwrap().fingerprint(),
-        Some(([127, 0, 0, 1], b.listen_addr().port()).into()),
-    );
-    b.handler.remember(
-        &a.identity,
-        &a.handler.device_keys().unwrap().fingerprint(),
-        Some(([127, 0, 0, 1], a.listen_addr().port()).into()),
-    );
+    a.handler
+        .remember(
+            &b.identity,
+            &b.handler.device_keys().unwrap().fingerprint(),
+            Some(([127, 0, 0, 1], b.listen_addr().port()).into()),
+        )
+        .unwrap();
+    b.handler
+        .remember(
+            &a.identity,
+            &a.handler.device_keys().unwrap().fingerprint(),
+            Some(([127, 0, 0, 1], a.listen_addr().port()).into()),
+        )
+        .unwrap();
 }
 fn tasks(a: &P2p, b: &P2p) {
     let ticket = a
