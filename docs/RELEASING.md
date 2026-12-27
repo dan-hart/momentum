@@ -14,6 +14,10 @@ distribution secrets sign the binaries; without them the files are explicitly
 labelled `-unsigned` and the APK requires signing before installation. There is no
 Google Play/F-Droid upload, and local validation does not establish store admission.
 
+Regenerate the Apple Rust notices with `python3 macos/scripts/rust-notices.py`
+after dependency changes. Check that the exported app contains the same
+`Rust-Notices.txt` and that its source tag and the pinned LibreSync tag resolve.
+
 ## One version
 
 `Cargo.toml`'s workspace version is the source of truth. Platform metadata and the
@@ -23,7 +27,7 @@ workspace version directly, so a bump also changes its APK/AAB version automatic
 | File | Copy |
 |---|---|
 | `meson.build` | `project(version:)`, which becomes the GTK app's `--version` and metainfo |
-| `macos/project.yml` | `MARKETING_VERSION`, plus `CURRENT_PROJECT_VERSION` derived as `major*10000 + minor*100 + patch` so `CFBundleVersion` only ever goes up |
+| `macos/project.yml` | `MARKETING_VERSION`, plus `CURRENT_PROJECT_VERSION` derived as `major*10000 + minor*100 + patch` (add 2 for 1.0.x to account for two early TestFlight builds) so `CFBundleVersion` only ever goes up |
 | `ios/project.yml` | The same marketing version and increasing build number for the app and share extension |
 | `android/app/build.gradle.kts` | Reads Cargo directly for `versionName`; derives `versionCode` as `major*1_000_000 + minor*1000 + patch` (minor/patch at most 999, major at most 2099, positive code) |
 | `data/…metainfo.xml.in.in` | the newest `<release>` and the screenshot URLs, which point at the tag |

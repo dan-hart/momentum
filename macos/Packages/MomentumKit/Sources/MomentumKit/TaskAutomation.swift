@@ -58,7 +58,8 @@ public struct EngineAutomation {
     public init(engine: Engine) { self.engine = engine }
 
     public func create(title: String, notes: String = "", planning: TaskPlanning = .today,
-                       projectId: String? = nil, dueDate: Date? = nil) throws -> (AutomationTask, Outcome) {
+                       projectId: String? = nil, dueDate: Date? = nil,
+                       categorization: SharedLinkCategorization = .init()) throws -> (AutomationTask, Outcome) {
         let parsed = parseQuickAdd(text: title)
         guard !parsed.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AutomationError.emptyTitle }
         if let projectId, !engine.projects().contains(where: { $0.id == projectId }) {
@@ -77,9 +78,14 @@ public struct EngineAutomation {
             case .unscheduled: nil
             }
         }()
-        let draft = TaskDraft(title: parsed.title, projectId: projectId ?? "", dueDay: day,
+        let inferredProject = categorization.projectID.flatMap { id in
+            engine.projects().first { $0.id == id }?.id
+        }
+        let currentTags = categorization.tagIDs.isEmpty ? [] : Set(engine.tags().map(\.id))
+        let inferredTags = categorization.tagIDs.filter { currentTags.contains($0) }
+        let draft = TaskDraft(title: parsed.title, projectId: projectId ?? inferredProject ?? "", dueDay: day,
                               time: nil, reminderMinutesBefore: nil, estimateMs: parsed.estimateMs,
-                              notes: notes, tagIds: [], newTags: parsed.tags)
+                              notes: notes, tagIds: inferredTags, newTags: parsed.tags)
         let creation = engine.createTaskWithId(draft: draft, view: view)
         try checkSave(creation.outcome)
         guard creation.outcome.changed, let id = creation.id, let task = snapshot(id) else {
@@ -173,9 +179,10 @@ public struct EngineAutomation {
     private var automation: EngineAutomation { .init(engine: state.engine) }
 
     public func create(title: String, notes: String = "", planning: TaskPlanning = .today,
-                       projectId: String? = nil, dueDate: Date? = nil) throws -> AutomationTask {
+                       projectId: String? = nil, dueDate: Date? = nil,
+                       categorization: SharedLinkCategorization = .init()) throws -> AutomationTask {
         let (task, outcome) = try automation.create(title: title, notes: notes, planning: planning,
-                                                  projectId: projectId, dueDate: dueDate)
+                                                  projectId: projectId, dueDate: dueDate, categorization: categorization)
         state.apply(outcome)
         return task
     }

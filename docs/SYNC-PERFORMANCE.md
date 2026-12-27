@@ -2,6 +2,14 @@
 <!-- Copyright (C) 2026 Dan Hart -->
 # Sync performance and recovery
 
+## 2026-12-20 AlwaysOn server benchmark
+
+See the [server benchmark](../sync/libresync/contrib/momentum/BENCHMARKS.md)
+for 10,001 and 20,001 operations. Each run timed a writer, hub and reader on
+one host and checked the retained records. These timings measure managed
+transport and storage. The direct device UI results below measure a different
+path.
+
 ## 2026-12-19 LibreSync edit to peer visibility
 
 0.5.1 local changes on `559c2d7`, Linux ARM64 release binaries, before the

@@ -409,9 +409,54 @@ pub struct LinkedDevice {
     pub fingerprint: String,
     pub address: Option<SocketAddr>,
     pub last_seen: Option<u64>,
+    /// Local observation only. Never used as a connection target.
+    #[serde(default)]
+    pub last_sync_ip: Option<std::net::IpAddr>,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct PeerOptions {
+    pub alias: String,
+    pub address: Option<SocketAddr>,
+}
+
+fn overlay(address: &SocketAddr) -> bool {
+    matches!(address.ip(), std::net::IpAddr::V4(ip) if matches!(ip.octets(), [100, 64..=127, _, _]))
+        && address.port() != 0
+}
+
+fn routes(
+    manual: Option<SocketAddr>,
+    prefer: bool,
+    hint: Option<SocketAddr>,
+    saved: Option<SocketAddr>,
+) -> impl Iterator<Item = SocketAddr> {
+    let mut attempted = BTreeSet::new();
+    [manual, hint.filter(|a| prefer && overlay(a)), saved]
+        .into_iter()
+        .flatten()
+        .filter(move |addr| attempted.insert(*addr))
+}
+
+#[test]
+fn route_order_requires_consent_and_preserves_fallback() {
+    let lan = "192.168.1.2:52345".parse().unwrap();
+    let tail = "100.64.1.2:54321".parse().unwrap();
+    let manual = "127.0.0.1:60000".parse().unwrap();
+    let order = |first, enabled, hint| routes(first, enabled, Some(hint), Some(lan)).collect::<Vec<_>>();
+    assert_eq!(order(Some(manual), true, tail), [manual, tail, lan]);
+    assert_eq!(order(Some(tail), true, tail), [tail, lan]);
+    assert_eq!(order(None, false, tail), [lan]);
+    for invalid in ["100.63.1.1:80", "100.128.0.1:80", "100.82.1.1:0", "127.0.0.1:80"] {
+        assert_eq!(order(None, true, invalid.parse().unwrap()), [lan]);
+    }
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Devices {
+    #[serde(default)]
+    prefer_tailscale: bool,
+    #[serde(default)]
+    options: std::collections::BTreeMap<String, PeerOptions>,
     linked: Vec<LinkedDevice>,
 }
 
@@ -451,6 +496,17 @@ impl Handler {
         let bytes = serde_json::to_vec(d).map_err(|e| Error::Protocol(e.to_string()))?;
         write_atomic(&self.devices_path, &bytes).map_err(io)
     }
+    fn update_devices(&self, change: impl FnOnce(&mut Devices) -> Result<()>) -> Result<()> {
+        let mut live = self
+            .devices
+            .lock()
+            .map_err(|_| Error::Protocol("device list unavailable".into()))?;
+        let mut candidate = live.clone();
+        change(&mut candidate)?;
+        self.save_devices(&candidate)?;
+        *live = candidate;
+        Ok(())
+    }
     fn remember(&self, identity: &Identity, fingerprint: &str, address: Option<SocketAddr>) -> Result<()> {
         if fingerprint.is_empty() || identity.device_id == self.identity.device_id {
             return Err(Error::Protocol("invalid peer identity".into()));
@@ -460,7 +516,6 @@ impl Handler {
             .lock()
             .map_err(|_| Error::Protocol("device list unavailable".into()))?;
         let mut d = live.clone();
-        let now = Some(now_ms());
         match d.linked.iter_mut().find(|x| x.device_id == identity.device_id) {
             Some(x) => {
                 x.name = identity.user_id.clone();
@@ -470,34 +525,48 @@ impl Handler {
                     ));
                 }
                 x.address = address.or(x.address);
-                x.last_seen = now;
             }
             None => d.linked.push(LinkedDevice {
                 device_id: identity.device_id.clone(),
                 name: identity.user_id.clone(),
                 fingerprint: fingerprint.into(),
                 address,
-                last_seen: now,
+                last_seen: None,
+                last_sync_ip: None,
             }),
         }
         self.save_devices(&d)?;
         *live = d;
         Ok(())
     }
-    fn touch(&self, device_id: &str, address: Option<SocketAddr>) {
-        let Ok(mut d) = self.devices.lock() else { return };
-        if let Some(x) = d.linked.iter_mut().find(|x| x.device_id == device_id) {
-            let now = now_ms();
-            let next = address.or(x.address);
-            // Pins and route changes are always durable. Coalesce writes of
-            // the human-readable "last seen" time within the same minute.
-            let persist = next != x.address || x.last_seen.map(|t| t / 60_000) != Some(now / 60_000);
-            x.address = next;
-            x.last_seen = Some(now);
-            if persist && self.save_devices(&d).is_err() {
-                log::warn!("libresync: could not save the latest route");
-            }
+    fn observe(&self, device: &DeviceInfo, route: SocketAddr, synced: bool) -> bool {
+        let Ok(mut d) = self.devices.lock() else { return false };
+        let id = &device.identity.device_id;
+        let manual = d.options.get(id).and_then(|o| o.address);
+        let Some(peer) = d
+            .linked
+            .iter_mut()
+            .find(|x| &x.device_id == id && Some(&x.fingerprint) == device.fingerprint.as_ref())
+        else {
+            return false;
+        };
+        // Keep the LAN fallback independent of a manual override or an overlay.
+        let old = peer.address;
+        if Some(route) != manual && (!overlay(&route) || old.is_none_or(|a| overlay(&a))) {
+            peer.address = Some(route);
         }
+        let mut changed = old != peer.address;
+        if synced {
+            let now = now_ms();
+            changed |=
+                peer.last_sync_ip != Some(route.ip()) || peer.last_seen.map(|t| t / 60_000) != Some(now / 60_000);
+            peer.last_sync_ip = Some(route.ip());
+            peer.last_seen = Some(now);
+        }
+        if changed && self.save_devices(&d).is_err() {
+            log::warn!("libresync: could not save the latest route");
+        }
+        changed
     }
     fn linked(&self) -> Vec<LinkedDevice> {
         self.devices.lock().map(|d| d.linked.clone()).unwrap_or_default()
@@ -840,7 +909,6 @@ impl P2p {
                     .with_expected_device_id(peer.device_id.clone())
                     .with_cancel(cancel.clone());
                 engine.sync(&request)?;
-                handler.touch(&peer.device_id, Some(address));
                 let current = LinkedDevice {
                     address: Some(address),
                     ..peer.clone()
@@ -848,9 +916,40 @@ impl P2p {
                 settings::sync_optional(&settings, &settings_handler, &journal, &current);
                 Ok(())
             };
-            for peer in handler.linked() {
+            let mut peers = handler.linked();
+            // A stale LAN-only peer can otherwise block a reachable phone for
+            // a full TCP timeout on every handoff.
+            if handler.devices.lock().is_ok_and(|d| d.prefer_tailscale) {
+                let j = journal
+                    .lock()
+                    .map_err(|_| Error::Protocol("journal unavailable".into()))?;
+                peers.sort_by_key(|peer| {
+                    !j.settings_peers
+                        .get(&peer.device_id)
+                        .and_then(|cap| cap.tailscale)
+                        .as_ref()
+                        .is_some_and(overlay)
+                });
+            }
+            for peer in peers {
                 cancel.check()?;
-                if !peer.address.is_some_and(|addr| exchange(&peer, addr).is_ok()) {
+                let (manual, prefer) = {
+                    let d = handler
+                        .devices
+                        .lock()
+                        .map_err(|_| Error::Protocol("device list unavailable".into()))?;
+                    (
+                        d.options.get(&peer.device_id).and_then(|o| o.address),
+                        d.prefer_tailscale,
+                    )
+                };
+                let hint = journal
+                    .lock()
+                    .map_err(|_| Error::Protocol("journal unavailable".into()))?
+                    .settings_peers
+                    .get(&peer.device_id)
+                    .and_then(|cap| cap.tailscale);
+                if !routes(manual, prefer, hint, peer.address).any(|addr| exchange(&peer, addr).is_ok()) {
                     missing.push(peer);
                 }
             }
@@ -875,14 +974,14 @@ impl P2p {
     }
     /// The socket source port is ephemeral. Learn only the authenticated IP,
     /// retaining a working explicit route on the same interface.
-    pub fn received_from(&self, device: &DeviceInfo, discovered: &[DeviceInfo]) {
-        let Some(source) = device.address else { return };
+    pub fn received_from(&self, device: &DeviceInfo, discovered: &[DeviceInfo], synced: bool) -> bool {
+        let Some(source) = device.address else { return false };
         let Some(peer) = self
             .devices()
             .into_iter()
             .find(|d| d.device_id == device.identity.device_id && Some(&d.fingerprint) == device.fingerprint.as_ref())
         else {
-            return;
+            return false;
         };
         let advertised = discovered
             .iter()
@@ -890,8 +989,12 @@ impl P2p {
             .filter_map(|d| d.address)
             .find(|addr| addr.ip() == source.ip() && addr.port() != 0);
         let port = advertised.or(peer.address).map(|a| a.port()).unwrap_or(DEFAULT_PORT);
-        self.handler
-            .touch(&peer.device_id, Some(SocketAddr::new(source.ip(), port)));
+        self.handler.observe(device, SocketAddr::new(source.ip(), port), synced)
+    }
+    pub fn sent_to(&self, device: &DeviceInfo) -> bool {
+        device
+            .address
+            .is_some_and(|addr| self.handler.observe(device, addr, true))
     }
     /// Syncs with one linked device at a known address (tests, manual addresses).
     pub fn sync_with(&self, device: &LinkedDevice) -> Result<Ticket> {
@@ -977,17 +1080,38 @@ impl P2p {
     pub fn devices(&self) -> Vec<LinkedDevice> {
         self.handler.linked()
     }
-    pub fn unlink(&self, device_id: &str) -> Result<()> {
-        let mut live = self
-            .handler
+    pub fn peer_options(&self, id: &str) -> PeerOptions {
+        self.handler
             .devices
             .lock()
-            .map_err(|_| Error::Protocol("device list unavailable".into()))?;
-        let mut candidate = live.clone();
-        candidate.linked.retain(|x| x.device_id != device_id);
-        self.handler.save_devices(&candidate)?;
-        *live = candidate;
-        Ok(())
+            .ok()
+            .and_then(|d| d.options.get(id).cloned())
+            .unwrap_or_default()
+    }
+    pub fn edit_device(&self, id: &str, options: PeerOptions) -> Result<()> {
+        self.handler.update_devices(|d| {
+            if !d.linked.iter().any(|peer| peer.device_id == id) {
+                return Err(Error::Protocol("Device is no longer linked".into()));
+            }
+            d.options.insert(id.into(), options);
+            Ok(())
+        })
+    }
+    pub fn prefer_tailscale(&self) -> bool {
+        self.handler.devices.lock().is_ok_and(|d| d.prefer_tailscale)
+    }
+    pub fn set_prefer_tailscale(&self, enabled: bool) -> Result<()> {
+        self.handler.update_devices(|d| {
+            d.prefer_tailscale = enabled;
+            Ok(())
+        })
+    }
+    pub fn unlink(&self, device_id: &str) -> Result<()> {
+        self.handler.update_devices(|d| {
+            d.linked.retain(|x| x.device_id != device_id);
+            d.options.remove(device_id);
+            Ok(())
+        })
     }
     /// Persists the engine state (call after syncs; the engine keeps it in memory).
     pub fn save_state(&self) -> Result<Ticket> {

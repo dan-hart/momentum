@@ -1,6 +1,46 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Auto-categorize Shared Link": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geteilten Link automatisch zuordnen"
+          }
+        }
+      }
+    },
+    "Task added to Momentum.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgabe zu Momentum hinzugefügt."
+          }
+        }
+      }
+    },
+    "After Create Task, show a confirmation that opens Momentum when tapped. Returns false if Momentum could not post it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt nach „Aufgabe erstellen“ eine Bestätigung, die beim Antippen Momentum öffnet. Gibt „Falsch“ zurück, wenn die Mitteilung nicht gesendet werden konnte."
+          }
+        }
+      }
+    },
+    "Notify Task Added": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufgabenerstellung bestätigen"
+          }
+        }
+      }
+    },
     "Show a new code": {
       "localizations": {
         "de": {

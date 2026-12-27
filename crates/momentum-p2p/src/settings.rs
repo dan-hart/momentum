@@ -9,6 +9,8 @@ pub(super) struct SettingsCapability {
     pub device_id: String,
     pub version: u32,
     pub port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale: Option<SocketAddr>,
 }
 struct Trust {
     base: Arc<Handler>,
@@ -237,6 +239,35 @@ pub(super) fn sync_optional(
         callback.failed(error.to_string());
     }
 }
+// Cellular carriers can assign the very same shared range. A phone's
+// pdp_ip address must never displace the VPN, even during a Wi-Fi handoff.
+fn tunnel_address<'a>(interfaces: impl Iterator<Item = (&'a str, std::net::IpAddr)>, port: u16) -> Option<SocketAddr> {
+    interfaces
+        .filter_map(|(name, ip)| {
+            let address = SocketAddr::new(ip, port);
+            let tunnel = ["tailscale", "utun", "tun"]
+                .iter()
+                .position(|prefix| name.starts_with(prefix))?;
+            overlay(&address).then_some((tunnel, address))
+        })
+        .min()
+        .map(|(_, address)| address)
+}
+
+#[test]
+fn cellular_shared_addresses_never_replace_the_vpn() {
+    let carrier = ("pdp_ip0", "100.64.0.5".parse().unwrap());
+    let wifi = ("en0", "100.65.1.2".parse().unwrap());
+    let vpn = "100.101.2.3".parse().unwrap();
+    for name in ["utun4", "tailscale0", "tun0"] {
+        assert_eq!(
+            tunnel_address([carrier, wifi, (name, vpn)].into_iter(), 50000),
+            Some(SocketAddr::new(vpn, 50000))
+        );
+    }
+    assert_eq!(tunnel_address([carrier, wifi].into_iter(), 50000), None);
+}
+
 impl P2p {
     pub fn configure_settings(&self, handler: Arc<dyn SettingsHandler>) -> Result<bool> {
         *self
@@ -257,6 +288,15 @@ impl P2p {
         let cap = SettingsCapability {
             device_id: self.identity.device_id.clone(),
             version: SETTINGS_CHANNEL_VERSION,
+            tailscale: if self.prefer_tailscale() {
+                let interfaces = libresync::get_if_addrs().unwrap_or_default();
+                tunnel_address(
+                    interfaces.iter().map(|i| (i.name.as_str(), i.ip())),
+                    self.listen_addr().port(),
+                )
+            } else {
+                None
+            },
             port: channel.as_ref().map(|c| c.port).unwrap_or(0),
         };
         let mut j = self.journal();

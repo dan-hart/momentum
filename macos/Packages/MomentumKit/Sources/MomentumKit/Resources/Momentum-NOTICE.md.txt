@@ -48,9 +48,11 @@ platform copies. Credit is not required by CC0; it is given here with thanks.
 Sync with nearby devices (`crates/momentum-p2p`) links against
 [LibreSync](https://github.com/dan-hart/LibreSync), Copyright (c) 2026 Dan Hart,
 released under the GNU Affero General Public License v3.0 (`LICENSES/AGPL-3.0-only.txt`).
-Its source is not vendored here; builds check it out next to the workspace as
-`libresync-src` (see `docs/P2P.md`). Momentum itself remains GPL-3.0-or-later; the
-combination is distributed under the terms of both licenses as GPLv3 section 13 allows.
+The app builds the direct transport from `libresync-src` (see `docs/P2P.md`).
+The repository also includes a separate, modified LibreSync 0.8.0 core and
+AlwaysOn daemon under `sync/libresync` for the self-hosted server. These sources
+retain their AGPL-3.0-only license. Momentum itself remains GPL-3.0-or-later.
+The combination is distributed under both licenses as GPLv3 section 13 allows.
 
 ### Quiet original sounds
 

@@ -147,6 +147,8 @@
     <string name="syncing">Syncing…</string>
     <string name="sync_failed">Sync needs attention. Your local tasks are safe.</string>
     <string name="sync_never">No successful sync yet</string>
+    <string name="last_sync_ip">Last sync IP: %1$s</string>
+    <string name="saved_address">Saved address: %1$s</string>
     <string name="last_sync">Last successful sync: %1$s</string>
     <plurals name="pending_changes">
         <item quantity="one">%1$d pending change</item>
@@ -401,4 +403,12 @@
     <string name="pair_manual">Link by IP address</string>
     <string name="pair_with">Enter the code from %1$s</string>
     <string name="pair_linked">Linked devices</string>
+    <string name="prefer_tailscale">Prefer Tailscale</string>
+    <string name="tailscale_hint">Share this device’s Tailscale-range IP and port with linked devices. Try shared addresses before LAN.</string>
+    <string name="edit_device">Edit device</string>
+    <string name="local_name">Local name</string>
+    <string name="manual_ip">IP address and optional port</string>
+    <string name="manual_hint">Leave the address blank for automatic routing. Clear the name to restore the original.</string>
+    <string name="edit_peer_error">Couldn’t save. Check the name and IP address and try again.</string>
+    <string name="tailscale_error">Couldn’t update the Tailscale preference.</string>
 </resources>

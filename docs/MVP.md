@@ -499,7 +499,9 @@ Sync is off by default; exactly one provider is selected at a time.
   leave direct pairing available.
 - **Scheduling.** Start an exchange on link and on local task publication.
   Coalesce rapid edits with a minimum 32 ms between automatic task starts.
-  Keep the three-second startup check, five-minute catch-up and Sync Now.
+  Request immediate catch-up on startup and return to foreground. Retain
+  five-minute catch-up and Sync Now. See [LibreSync](P2P.md) for per-link
+  aliases and overrides, opt-in Tailscale preference and desktop daily backups.
   Pairing discovery runs independently. The listener accepts inbound syncs
   while active. Commit changes before acknowledging the inbox and update
   only metadata on empty exchanges.

@@ -81,6 +81,118 @@ fn tasks(a: &P2p, b: &P2p) {
     }
 }
 #[test]
+fn a_pairing_or_a_failed_route_never_overwrites_the_successful_ip() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = node(dir.path(), "a");
+    let b = node(dir.path(), "b");
+    trust(&a, &b);
+    let lan = a.devices()[0].address;
+    let mut device = DeviceInfo {
+        identity: b.identity.clone(),
+        address: Some("100.72.1.2:60000".parse().unwrap()),
+        fingerprint: Some(b.handler.device_keys().unwrap().fingerprint().into()),
+        linked: true,
+        last_seen: None,
+    };
+    a.received_from(&device, &[], false);
+    assert_eq!(a.devices()[0].last_sync_ip, None);
+    assert!(a.received_from(&device, &[], true));
+    assert_eq!(a.devices()[0].address, lan);
+    assert_eq!(a.devices()[0].last_sync_ip, device.address.map(|x| x.ip()));
+    let observed = a.devices()[0].last_sync_ip;
+    device.address = lan;
+    device.fingerprint = None;
+    assert!(!a.sent_to(&device));
+    assert_eq!(a.devices()[0].last_sync_ip, observed);
+    a.shutdown();
+    drop(a);
+    let a = node(dir.path(), "a");
+    assert_eq!(a.devices()[0].last_sync_ip, observed);
+    device.fingerprint = Some(b.handler.device_keys().unwrap().fingerprint().into());
+    assert!(a.sent_to(&device));
+    assert_eq!(a.devices()[0].last_sync_ip, lan.map(|x| x.ip()));
+    a.unlink("b").unwrap();
+    assert!(!a.sent_to(&device));
+    a.shutdown();
+    b.shutdown();
+}
+
+/// Uses only two disposable listeners on this host. No real profile or remote device.
+#[test]
+#[ignore = "requires a connected Tailscale interface"]
+fn local_tunnel_is_used_after_lan_exchange_and_falls_back_when_unavailable() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = node(dir.path(), "a");
+    let b = node(dir.path(), "b");
+    trust(&a, &b);
+    let settings = Settings::new("fixture");
+    settings.enabled.store(false, Ordering::SeqCst);
+    for node in [&a, &b] {
+        node.set_prefer_tailscale(true).unwrap();
+        node.configure_settings(settings.clone()).unwrap();
+    }
+    tasks(&a, &b);
+    let advertised = a.journal().settings_peers["b"].tailscale.expect("no local tunnel");
+    let fallback = a.devices()[0].address.unwrap();
+    let exchange = |expected| {
+        let ticket = a.sync_all().unwrap();
+        let until = Instant::now() + Duration::from_secs(12);
+        let mut success = false;
+        while Instant::now() < until {
+            match a.events().try_recv().unwrap() {
+                Some(Event::SyncFinished {
+                    device,
+                    result: SyncResult::Success,
+                    ..
+                }) => {
+                    assert!(device.address == Some(expected), "unexpected destination");
+                    a.sent_to(&device);
+                    success = true;
+                }
+                Some(Event::TaskFinished { ticket: t, .. }) if t == ticket.0 => break,
+                _ => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        assert!(success);
+        assert!(a.devices()[0].last_sync_ip == Some(expected.ip()));
+        assert!(a.devices()[0].address == Some(fallback));
+    };
+    exchange(advertised);
+    // A port released by our own temporary socket simulates a stale hint.
+    let unused = std::net::TcpListener::bind((advertised.ip(), 0))
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    a.journal().settings_peers.get_mut("b").unwrap().tailscale = Some(unused);
+    exchange(fallback);
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
+fn route_hint_is_optional_and_withdrawn_over_the_paired_channel() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = node(dir.path(), "a");
+    let b = node(dir.path(), "b");
+    trust(&a, &b);
+    let settings = Settings::new("fixture");
+    settings.enabled.store(false, Ordering::SeqCst);
+    a.configure_settings(settings.clone()).unwrap();
+    b.configure_settings(settings.clone()).unwrap();
+    let original = serde_json::to_string(&a.journal().settings_own).unwrap();
+    assert!(!original.contains("tailscale"));
+    let hint = Some("100.72.1.1:52345".parse().unwrap());
+    a.journal().settings_own.as_mut().unwrap().tailscale = hint;
+    tasks(&a, &b);
+    assert_eq!(b.journal().settings_peers["a"].tailscale, hint);
+    a.configure_settings(settings).unwrap();
+    tasks(&a, &b);
+    assert_eq!(b.journal().settings_peers["a"].tailscale, None);
+    a.shutdown();
+    b.shutdown();
+}
+
+#[test]
 fn optional_channel_negotiates_and_never_leaks_values_into_task_state() {
     let d = tempfile::tempdir().unwrap();
     let a = node(d.path(), "a");
@@ -129,6 +241,7 @@ fn old_peer_reports_unsupported_without_breaking_task_sync() {
     // The former channel used transfer success as a global acknowledgement.
     // Its capability must be rejected before any v2 settings are published.
     old.journal().settings_own = Some(settings::SettingsCapability {
+        tailscale: None,
         device_id: old.identity.device_id.clone(),
         version: 1,
         port: old.listen_addr().port(),

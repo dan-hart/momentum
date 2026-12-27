@@ -37,7 +37,9 @@ and let the user start again after five minutes.
 Use native lists and entry dialogs on GTK and Apple platforms, and an inline
 choice and code field on Android. Keep IP entry secondary. Show this device's
 addresses so people using a tailnet can pair when the list is empty. Preserve
-the separate unlink action. See [pairing and recovery](docs/P2P.md).
+the separate unlink action. Offer Edit device beside it, keeping the local
+name and preferred address separate from the paired identity. Explain the
+device-wide Tailscale sharing preference at the switch. Show the last successful peer IP separately from saved routing preferences. See [pairing and recovery](docs/P2P.md).
 
 ### Terminology and task states
 

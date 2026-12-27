@@ -102,7 +102,9 @@ def changelog_latest(text):
 def expected_build_number(version):
     """CFBundleVersion must only ever go up; derive it from the version so it cannot be forgotten."""
     major, minor, patch = (int(p) for p in version.split("."))
-    return str(major * 10000 + minor * 100 + patch)
+    # 1.0.0 used 10000 and 10001 for pre-release TestFlight builds.
+    offset = 2 if (major, minor) == (1, 0) else 0
+    return str(major * 10000 + minor * 100 + patch + offset)
 
 
 def current_version():

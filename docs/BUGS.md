@@ -8,6 +8,94 @@ A stale [Drift binding](drift.md) prompts review and does not establish a defect
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-226 Linux catches up only after manual refresh
+
+Medium · F-026 / MVP-011 · Linux Implemented. Miss a peer push while the
+window stays open, then restore reachability. A manual refresh appeared
+necessary. Expect automatic reconciliation. The five-minute shared poll
+could leave the visible list stale. GTK now checks every 15 seconds while
+visible, linked and idle. The other clients keep their own schedules.
+Headless GTK covered real exchanges and both successful IPs. A timed
+disconnect and reconnect on an installed Linux desktop remains outstanding.
+
+## B-225 iPhone misses LibreSync after Wi-Fi disconnects
+
+High · F-026 / F-077 / MVP-011 · Implemented. With Tailscale enabled on both
+linked devices, switch an active iPhone to cellular and edit a task. Expect
+automatic delivery. The reported failure was not reproduced on a physical
+phone. A cellular interface in the shared IP range could displace the VPN,
+and iOS did not wake LibreSync when the network changed. The shared core now
+selects tunnel addresses and prioritizes peers with overlay hints. iOS
+observes path changes and retries once after tunnel setup. A disposable
+two-peer exchange on the same Mac confirmed the actual tunnel address and
+fallback after port loss. The interface regression covers all four clients.
+Physical cellular handoff and VPN reconnection remain to be checked.
+
+## B-224 LibreSync needs a pull after launch
+
+Medium · F-026 / MVP-011. With an existing link, change a task on the other
+device while Momentum is closed, then reopen or foreground Momentum. The
+reported list stayed stale until pull-to-refresh. Expect automatic catch-up.
+All clients shared a delayed start that snapshot publication could postpone.
+An already running desktop listener also lacked an activation request.
+These gaps explain a delay. The exact reported device failure remains unconfirmed.
+
+Startup now wakes the worker immediately after publishing the initial snapshot.
+Mobile foreground restarts the listener. Desktop activation also wakes an
+existing worker. The two-engine relaunch and activation regression passed
+with a passive sender. Pending physical reproduction and native interaction.
+
+## B-223 iOS dependency notices
+
+**High · F-059 · Open.** December 21, 2026. Inspect the exported iOS
+1.0.0 (10000) IPA from tree `b87ada6`. Match both executables to their
+archive symbols by UUID and compare dependencies with the bundled notices.
+Both the main app and Share extension contain UniFFI core, untrusted,
+subtle and icu_normalizer. Inspection found the GPL, AGPL, font and
+Super Productivity notices, but no references identifying how to get
+UniFFI source or the expected ISC, BSD and Unicode attribution for those
+dependencies. The About link points to the repository root.
+
+**macOS · F-083 · December 22, 2026.** The exported internal 1.0.0
+(10000) installer from staged tree `4e2e4a7` has the same gap. Both
+architectures matched the archive dSYM by UUID. Each symbol table
+contained all four dependencies above. The bundled Momentum notice
+matched the shared source file, and a search of the packaged notices
+found none of the four dependency names or the Unicode copyright holder.
+
+Build 10002 adds a generated Rust notice resource, including original license
+texts and versioned source URLs. See `macos/scripts/rust-notices.py`.
+Verify the required
+attributions in both exported Apple packages and test the source links
+in the shipped app. Linux and
+Android packages were outside this inspection.
+
+## B-222 iOS pairing relies on raw multicast
+
+**V1 integration, 2026-12-21.** The combined source retains the iOS Bonjour
+declarations, candidate filtering, manual fallback and regression test from
+build 515 alongside the Shortcuts changes from build 514. The managed server
+requires its own enrollment flow under F-091. Direct pairing checks do not
+verify that flow. The exported 1.0.0 (10000) IPA from staged tree
+`b87ada6` retains the local network purpose string and `_libresync._tcp`
+service. Physical discovery remains open.
+
+**High · F-026 / F-077 · iOS Implemented.** Open Nearby Devices on an iPhone
+and a Mac on the same LAN. The phone should find the Mac and advertise its
+listener. Inspection of `cdfe38b` found no iOS local network purpose string,
+declared service or native Bonjour path. Raw multicast requires additional
+iOS privileges. Physical failure was not reproduced. See
+[Apple TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+The Mac already declares the service. Linux and Android have different
+permission models.
+
+The iOS app now declares `_libresync._tcp` and a localized purpose, publishes
+and resolves that service during pairing, and excludes this device, unrelated
+apps, duplicate identities and already linked peers. Manual address entry
+remains available. The simulator test
+`testLibreSyncBonjourMatchesOnlyOtherMomentumDevices` exercises record parsing
+and filtering. Check local network permission and live discovery on hardware.
+
 ## B-220 LibreSync pairing and return edits
 
 **High · F-026, F-028, F-077 · MVP-011/012 · Implemented on Linux, macOS, iOS and Android.**

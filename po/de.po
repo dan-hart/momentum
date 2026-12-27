@@ -1602,6 +1602,10 @@ msgstr "Noch nicht synchronisiert"
 
 #: crates/app/src/p2p.rs:266 crates/app/src/prefs.rs:694
 #: crates/app/src/window.rs:1250
+msgid "Last sync IP"
+msgstr "IP der letzten Synchronisierung"
+
+#: crates/app/src/p2p.rs
 msgid "Last synced"
 msgstr "Zuletzt synchronisiert"
 
@@ -5231,3 +5235,59 @@ msgstr "Gib die LAN- oder Tailscale-Adresse des anderen Geräts ein. Ergänze de
 #: crates/app/src/p2p.rs
 msgid "IP address"
 msgstr "IP-Adresse"
+
+#: crates/app/src/p2p.rs
+msgid "Prefer Tailscale"
+msgstr "Tailscale bevorzugen"
+
+#: crates/app/src/p2p.rs
+msgid "Share this device’s Tailscale-range IP and port with linked devices. Try shared addresses before LAN."
+msgstr "IP-Adresse im Tailscale-Bereich und Port mit verknüpften Geräten teilen. Geteilte Adressen vor LAN versuchen."
+
+#: crates/app/src/p2p.rs
+msgid "Edit device"
+msgstr "Gerät bearbeiten"
+
+#: crates/app/src/p2p.rs
+msgid "Local name"
+msgstr "Lokaler Name"
+
+#: crates/app/src/p2p.rs
+msgid "IP address and optional port"
+msgstr "IP-Adresse und optionaler Port"
+
+#: crates/app/src/p2p.rs
+msgid "Leave the address blank for automatic routing. Clear the name to restore the original."
+msgstr "Für automatische Verbindungen die Adresse leer lassen. Den Namen löschen, um den ursprünglichen Namen wiederherzustellen."
+
+#: crates/app/src/p2p.rs
+msgid "Couldn’t save. Check the name and IP address and try again."
+msgstr "Speichern fehlgeschlagen. Namen und IP-Adresse prüfen und erneut versuchen."
+
+#: crates/app/src/p2p.rs
+msgid "Couldn’t update the Tailscale preference."
+msgstr "Tailscale-Einstellung konnte nicht aktualisiert werden."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Rename linked devices, prefer Tailscale and check the IP of the last successful LibreSync exchange."
+msgstr "Verknüpfte Geräte umbenennen, Tailscale bevorzugen und die IP-Adresse der letzten erfolgreichen LibreSync-Synchronisierung prüfen."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Linux checks for missed changes every 15 seconds while open. Desktop apps keep 30 daily LibreSync backups."
+msgstr "Unter Linux sucht das geöffnete Fenster alle 15 Sekunden nach verpassten Änderungen. Die Desktop-Apps behalten 30 tägliche LibreSync-Sicherungen."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Apple Shortcuts can show a private confirmation after saving a task and suggest categories for shared links on device."
+msgstr "Apple-Kurzbefehle können nach dem Speichern einer Aufgabe eine private Bestätigung anzeigen und auf dem Gerät Kategorien für geteilte Links vorschlagen."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "The source tree includes a self-hosted Momentum Sync server with Docker packaging and managed QR invitations. Native server pairing is still pending."
+msgstr "Der Quellcode enthält einen selbst gehosteten Momentum-Sync-Server mit Docker-Paketen und verwalteten QR-Einladungen. Die Serverkopplung in den Apps steht noch aus."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Voice Quick Add saves tasks as an undoable batch without stopping for review. It uses existing projects and tags, including exact spoken tag matches, and separates supported dates and times by task."
+msgstr "Die Spracheingabe speichert Aufgaben als Gruppe, die sich rückgängig machen lässt. Sie verwendet vorhandene Projekte und Schlagwörter und ordnet jeder Aufgabe das passende Datum und die Uhrzeit zu."
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "On iPhone and iPad, holding Add Task starts Voice Quick Add without opening the regular task editor."
+msgstr "Auf dem iPhone und iPad startet langes Drücken auf „Aufgabe hinzufügen“ die Spracheingabe ohne den normalen Aufgabeneditor."

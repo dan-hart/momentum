@@ -1,0 +1,6 @@
+[workspace]
+members = [
+  "crates/libresync",
+  "crates/libresync-alwayson-daemon",
+]
+resolver = "2"

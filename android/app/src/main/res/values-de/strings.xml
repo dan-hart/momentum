@@ -147,6 +147,8 @@
     <string name="syncing">Synchronisieren…</string>
     <string name="sync_failed">Synchronisierung braucht Aufmerksamkeit. Deine lokalen Aufgaben sind sicher.</string>
     <string name="sync_never">Noch keine erfolgreiche Synchronisierung</string>
+    <string name="last_sync_ip">IP der letzten Synchronisierung: %1$s</string>
+    <string name="saved_address">Gespeicherte Adresse: %1$s</string>
     <string name="last_sync">Letzte erfolgreiche Synchronisierung: %1$s</string>
     <plurals name="pending_changes">
         <item quantity="one">%1$d ausstehende Änderung</item>
@@ -401,4 +403,12 @@
     <string name="pair_manual">Über IP-Adresse koppeln</string>
     <string name="pair_with">Code von %1$s eingeben</string>
     <string name="pair_linked">Gekoppelte Geräte</string>
+    <string name="prefer_tailscale">Tailscale bevorzugen</string>
+    <string name="tailscale_hint">IP-Adresse im Tailscale-Bereich und Port mit verknüpften Geräten teilen. Geteilte Adressen vor LAN versuchen.</string>
+    <string name="edit_device">Gerät bearbeiten</string>
+    <string name="local_name">Lokaler Name</string>
+    <string name="manual_ip">IP-Adresse und optionaler Port</string>
+    <string name="manual_hint">Für automatische Verbindungen die Adresse leer lassen. Den Namen löschen, um den ursprünglichen Namen wiederherzustellen.</string>
+    <string name="edit_peer_error">Speichern fehlgeschlagen. Namen und IP-Adresse prüfen und erneut versuchen.</string>
+    <string name="tailscale_error">Tailscale-Einstellung konnte nicht aktualisiert werden.</string>
 </resources>

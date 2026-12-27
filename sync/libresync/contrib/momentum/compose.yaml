@@ -1,0 +1,21 @@
+services:
+  momentum-sync:
+    image: ${MOMENTUM_IMAGE:-momentum-sync:local}
+    pull_policy: never
+    container_name: momentum-sync
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 1g
+    environment:
+      MOMENTUM_ENDPOINT: "${MOMENTUM_IP:?Set a reachable private IPv4 address}:52345"
+    ports:
+      - "${MOMENTUM_IP:?Set a reachable private IPv4 address}:52345:52345/tcp"
+    volumes:
+      - type: bind
+        source: ${MOMENTUM_DATA:?Set an absolute path to a dedicated data directory}
+        target: /data
+        bind:
+          create_host_path: false

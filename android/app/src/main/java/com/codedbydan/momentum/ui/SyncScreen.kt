@@ -225,6 +225,10 @@ import java.time.format.FormatStyle
         if(settings.provider == SyncProvider.LibreSync) {
             SettingHeading(R.string.libresync)
             Text(stringResource(R.string.nearby_foreground), style = MaterialTheme.typography.bodyMedium)
+            SettingSwitch(R.string.prefer_tailscale, status.preferTailscale) { enabled ->
+                scope.launch { platform.preferTailscale(enabled) }
+            }
+            Text(stringResource(R.string.tailscale_hint), style = MaterialTheme.typography.bodySmall)
             var manual by remember { mutableStateOf(false) }
             var selectedName by remember { mutableStateOf("") }
             LaunchedEffect(status.pairingCode) {
@@ -274,9 +278,42 @@ import java.time.format.FormatStyle
                 }
             }
             if (status.devices.isNotEmpty()) SettingHeading(R.string.pair_linked)
-            status.devices.forEach { device -> ListItem(headlineContent = { Text(device.name) }, trailingContent = {
-                TextButton({ unlink = device.deviceId }) { Text(stringResource(R.string.unlink)) }
-            }) }
+            status.devices.forEach { device -> key(device.deviceId) {
+                var editing by remember { mutableStateOf(false) }
+                ListItem(headlineContent = { Text(device.name) }, supportingContent = {
+                    Column {
+                        device.lastSyncIp?.let { Text(stringResource(R.string.last_sync_ip, it)) }
+                        TextButton({ editing = true }) { Text(stringResource(R.string.edit_device)) }
+                    }
+                }, trailingContent = {
+                    TextButton({ unlink = device.deviceId }) { Text(stringResource(R.string.unlink)) }
+                })
+                if (editing) {
+                    var name by remember { mutableStateOf(device.name) }
+                    var ip by remember { mutableStateOf(device.manualAddress.orEmpty()) }
+                    var failed by remember { mutableStateOf(false) }
+                    AlertDialog(onDismissRequest = { editing = false },
+                        title = { Text(stringResource(R.string.edit_device)) },
+                        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                            OutlinedTextField(name, { name = it }, singleLine = true,
+                                label = { Text(stringResource(R.string.local_name)) })
+                            OutlinedTextField(ip, { ip = it }, singleLine = true,
+                                label = { Text(stringResource(R.string.manual_ip)) })
+                            device.address?.let { Text(stringResource(R.string.saved_address, it)) }
+                            Text(stringResource(R.string.manual_hint))
+                            if (failed) Text(stringResource(R.string.edit_peer_error), color = MaterialTheme.colorScheme.error)
+                        } },
+                        confirmButton = { TextButton({ scope.launch {
+                            try {
+                                platform.editPeer(device.deviceId, name, ip)
+                                editing = false
+                            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                throw cancel
+                            } catch (_: Exception) { failed = true }
+                        } }) { Text(stringResource(R.string.save)) } },
+                        dismissButton = { TextButton({ editing = false }) { Text(stringResource(R.string.cancel)) } })
+                }
+            } }
         }
         AppSettingsSync(state, vm)
         Spacer(Modifier.height(24.dp))

@@ -522,3 +522,41 @@ fn benchmark_linked_peer_exchange() {
         samples[samples.len() / 2]
     );
 }
+
+/// AlwaysOn uses this same synthetic fixture for its forwarding and recovery tests.
+/// Check Momentum's current consumer independently of the pairing protocol.
+#[test]
+fn alwayson_records_replay_once_and_match_the_bootstrap_task() {
+    use momentum_model::AppData;
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../sync/libresync/crates/libresync/tests/fixtures/momentum-766064b.json"
+    ))
+    .unwrap();
+    assert_eq!(fixture["app_id"], APP_ID);
+    assert_eq!(fixture["adapter_id"], ADAPTER_ID);
+    let records: Vec<SyncRecord> = serde_json::from_value(fixture["records"].clone()).unwrap();
+    let tombstone = records.iter().find(|r| r.tombstone).unwrap().id.clone();
+    let mut state = State::new("reader");
+    let mut store = RecordState::new(&mut state, APP_ID);
+    for record in records {
+        assert!(store.apply(record).unwrap());
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (reader, _) = adapter(dir.path());
+    let view = RecordView::new(&state, APP_ID);
+    reader.apply_records(&view).unwrap();
+    reader.apply_records(&view).unwrap();
+    let (ops, snapshot) = Journal::load(&reader.path).unwrap().inbox();
+    assert_eq!(ops.len(), 1);
+    assert_ne!(ops[0].id, tombstone);
+    let (op, action) = ops[0].decode().unwrap();
+    assert_eq!(op.id, ops[0].id);
+    let mut replayed = AppData::fresh();
+    momentum_oplog::apply(&mut replayed, &action);
+    let restored = AppData::from_backup(serde_json::from_slice(&snapshot.unwrap().json().unwrap()).unwrap()).unwrap();
+    assert_eq!(restored.task.entities.len(), 1);
+    assert_eq!(
+        serde_json::to_value(&replayed.task.entities).unwrap(),
+        serde_json::to_value(&restored.task.entities).unwrap()
+    );
+}

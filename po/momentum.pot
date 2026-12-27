@@ -1484,6 +1484,10 @@ msgstr ""
 
 #: crates/app/src/p2p.rs:266 crates/app/src/prefs.rs:694
 #: crates/app/src/window.rs:1250
+msgid "Last sync IP"
+msgstr ""
+
+#: crates/app/src/p2p.rs
 msgid "Last synced"
 msgstr ""
 
@@ -5024,4 +5028,60 @@ msgstr ""
 
 #: crates/app/src/p2p.rs
 msgid "IP address"
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Prefer Tailscale"
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Share this device’s Tailscale-range IP and port with linked devices. Try shared addresses before LAN."
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Edit device"
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Local name"
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "IP address and optional port"
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Leave the address blank for automatic routing. Clear the name to restore the original."
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Couldn’t save. Check the name and IP address and try again."
+msgstr ""
+
+#: crates/app/src/p2p.rs
+msgid "Couldn’t update the Tailscale preference."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Rename linked devices, prefer Tailscale and check the IP of the last successful LibreSync exchange."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Linux checks for missed changes every 15 seconds while open. Desktop apps keep 30 daily LibreSync backups."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Apple Shortcuts can show a private confirmation after saving a task and suggest categories for shared links on device."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "The source tree includes a self-hosted Momentum Sync server with Docker packaging and managed QR invitations. Native server pairing is still pending."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "Voice Quick Add saves tasks as an undoable batch without stopping for review. It uses existing projects and tags, including exact spoken tag matches, and separates supported dates and times by task."
+msgstr ""
+
+#: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
+msgid "On iPhone and iPad, holding Add Task starts Voice Quick Add without opening the regular task editor."
 msgstr ""

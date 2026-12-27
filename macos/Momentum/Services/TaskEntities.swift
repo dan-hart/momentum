@@ -68,8 +68,9 @@ struct MomentumProjectQuery: EntityStringQuery {
     }
     static func automation() throws -> TaskAutomation { .init(state: try state()) }
     static func create(title: String, notes: String, planning: TaskPlanning,
-                       projectId: String?, dueDate: Date?) async throws -> AutomationTask {
-        try automation().create(title: title, notes: notes, planning: planning, projectId: projectId, dueDate: dueDate)
+                       projectId: String?, dueDate: Date?,
+                       categorization: SharedLinkCategorization) async throws -> AutomationTask {
+        try automation().create(title: title, notes: notes, planning: planning, projectId: projectId, dueDate: dueDate, categorization: categorization)
     }
     static func find(titleContains: String = "", scope: TaskScope = .all,
                      includeCompleted: Bool = false) async throws -> [AutomationTask] {
@@ -77,6 +78,10 @@ struct MomentumProjectQuery: EntityStringQuery {
     }
     static func resolveTasks(ids: [String]) async throws -> [AutomationTask] { try automation().resolveTasks(ids: ids) }
     static func tasks(ids: [String]) async throws -> [AutomationTask] { try automation().tasks(ids: ids) }
+    static func sharedLinkCategories() async throws -> SharedLinkCategories {
+        let engine = try state().engine
+        return .init(projects: engine.projects(), tags: engine.tags())
+    }
     static func projects() async throws -> [ProjectRef] { try state().engine.projects() }
     static func setCompleted(ids: [String], completed: Bool) async throws -> Int {
         try automation().setCompleted(ids: ids, completed: completed)

@@ -5,7 +5,7 @@ members = ["crates/*"]
 exclude = ["libresync-src", "build-aux/libresync"]
 
 [workspace.package]
-version = "0.5.1"
+version = "1.0.0"
 authors = ["Dan Hart <race-unbent-water@duck.com>"]
 edition = "2021"
 license = "GPL-3.0-or-later"

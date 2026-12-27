@@ -1,5 +1,161 @@
 # Momentum progress and handoff
 
+## 2026-12-27 v1.0.0 LibreSync release candidate
+
+Dirty task/1.0.0 over cdfe38b. F-026, F-077, B-225 and B-226 add the
+last confirmed peer IP, tunnel selection and iOS path retries, faster
+visible GTK reconciliation and circular Apple sync symbols. F-083 and
+F-059 use build 10002. B-223 adds generated Rust attributions.
+
+- The non-GTK Rust all-features and all-targets run passed 546 tests with
+  17 ignored before adding the separate opt-in tunnel fixture. All 57
+  mapped checks and six map tests passed. Reviewed MVP-010, 011, 013, 014,
+  018 and 019. Refreshed four Drift signatures with maintainer approval.
+- Two isolated listeners on one Mac used the local tunnel IP after pairing
+  and recovered on loopback when the tunnel port became unavailable.
+  This tests the selected IP and fallback, without crossing a carrier network.
+- Headless Linux checked GTK pairing, edits, IPs and quick add. Both Apple
+  Debug targets compiled. The isolated simulator passed Bonjour filtering
+  and linked rows at large text sizes. MomentumKit passed 301 tests and
+  MomentumMobile 181, using explicit loopback return routing for the latter.
+  Android Debug and 123 unit tests passed.
+- Test the installed apps with both preferences enabled and no manual
+  override. Verify the first LAN exchange, switch the iPhone to cellular,
+  then compare each Last sync IP with the peer’s VPN address. Verify
+  a visible Linux window catches missed changes after network loss.
+  Physical handoff, native accessibility and installed recovery remain open.
+
+
+## 2026-12-26 LibreSync internal TestFlight (F-026 / F-059 / F-083)
+
+iOS and universal macOS 1.0.0 (10001) reached Internal Testers. App Store
+Connect returned VALID, INTERNAL_ONLY and IN_BETA_TESTING on both platforms.
+Verified group access and exact en-US notes. Both deliveries completed without
+Apple validation errors or warnings. No public submission.
+
+Archived an isolated copy matching 1,074 files in the dirty task/1.0.0
+worktree over cdfe38b before this entry. Used a build-number override only.
+Verified signed iOS app and Share extension groups and profiles, both Mac
+architectures and sandbox entitlements, installer permissions and signatures.
+B-223 remains open for public distribution. Test both devices with Tailscale
+enabled and iPhone Wi-Fi off after an initial LAN exchange.
+
+## 2026-12-26 LibreSync catch-up, routing and backups
+
+Dirty `task/1.0.0` on `cdfe38b` with inherited release and Bonjour changes.
+F-026 / F-077 / B-224 use immediate startup and desktop activation requests,
+local aliases, per-peer address priority and a device-wide opt-in. A paired
+capability carries an optional overlay address. The desktop F-029 extension
+retains 30 verified daily task exports. See [LibreSync](P2P.md).
+
+- Automated checks on the Mac covered a passive peer across cold start and
+  activation, option persistence, route order, paired hint withdrawal,
+  daily rotation, restore and erase. Rust all-features/all-targets excluding
+  GTK passed 544 tests with 17 ignored. The 57 mapped Rust and CLI checks and
+  six map tests passed. Drift flags four implementation bindings in
+  [BUSINESS_RULES.md](../BUSINESS_RULES.md) for human review. No signatures
+  were refreshed. Review MVP-010/011/013/014/018/019 with [the guide](drift.md).
+- Both Apple Debug apps built. MomentumKit passed 301 tests and MomentumMobile
+  passed 181 with socket tests enabled. The isolated iOS simulator passed the
+  two Bonjour and device-list rendering tests at phone and tablet widths,
+  including the largest Dynamic Type size. Android Debug built and 123 JVM
+  tests passed.
+- Linux headless Broadway in the existing test guest passed the GTK window
+  pairing, rename, IP edit and task delivery regression plus four Rust checks
+  for startup, activation, routing, hint withdrawal and backup rotation.
+  The guest root disk was full. Used a disposable tmpfs build instead.
+  The two iOS render/discovery checks preceded the final unlinked-listener
+  adjustment, which retained publication without requesting an empty sync.
+- Next, test two physical devices with the preference enabled, interrupt LAN,
+  then disconnect the VPN and verify fallback and opt-out. Confirm edit controls
+  with assistive technology and verify installed desktop backup paths. No
+  physical network, installed profile, or release claim.
+
+## 2026-12-22 macOS TestFlight (F-083)
+
+Apple reports native macOS 1.0.0 (10000) as `VALID`, `INTERNAL_ONLY`
+and `IN_BETA_TESTING`. Confirmed Internal Testers access and read back
+the en-US What to Test notes. The upload completed without Apple
+validation warnings or errors. No iOS upload or App Store submission.
+
+The isolated build matched all 1,071 tracked files in staged tree
+`4e2e4a779c9703514aa38f61feae4485cf08c8e6` on `task/1.0.0` over
+`cdfe38b`, with LibreSync 0.6.0 at `839c98c`. Version, Drift, 55 mapped
+core and CLI tests, 301 MomentumKit tests and five TestFlight project
+and package tests passed. Xcode 27.2 exported the universal installer
+using cloud signing. Verified both architectures, signatures, sandbox
+permissions, matching debug symbols, channel and payload (B-195/B-196).
+
+The local check used Security.framework for both architectures. The
+hosted script's XML entitlement check returned no XML for this archive.
+Recheck that step before relying on hosted signing. Installation, launch
+and backup restore through Mac TestFlight (B-193) remain untested.
+The Mac package also has the [B-223 notice gap](BUGS.md#b-223-ios-dependency-notices).
+Check privacy manifest coverage and the empty Apple Events usage string
+before public distribution.
+
+## 2026-12-21 V1 integration on task/1.0.0
+
+The local branch starts at `cdfe38b`, the shared 0.5.1 sync tip on both
+remotes. It contains the releases `v0.5.0` (`331a1f5`) and `v0.5.1`
+(`2e76ed1`), then Voice Quick Add direct save and the LibreSync pairing
+and return-route fixes. This integration originally identified as 0.5.1.
+The subsequent 1.0.0 packaging step is recorded above.
+
+- Reconciled the three Apple commits through `2bc2ff3` (F-031a/b, build 514)
+  with the uncommitted Bonjour files used in build 515 (F-026/F-077, B-222).
+  Both localized catalogs retain every string. Both target declarations for
+  the Shortcuts helper and the Bonjour service declaration are present.
+- Included the [AlwaysOn server](../sync/libresync/README.md) for F-091.
+  The synchronized source matches all 26 changes in the local LibreSync
+  `task/alwayson-fast` checkout at `f192dfa`. The independent server workspace
+  retains pinned dependency versions and checksums for the core and daemon.
+  [Measurements](../sync/libresync/contrib/momentum/BENCHMARKS.md) are from
+  the earlier isolated server runs. No live profiles or deployments changed.
+- The app still uses the direct 0.6 transport. The new consumer test replays
+  the shared synthetic fixture twice, ignores the tombstone and compares
+  the resulting task with the bootstrap snapshot. The managed server
+  requires pairing v2. The next app work is opt-in enrollment, peer review,
+  durable application acknowledgments and recovery across provider changes.
+  Preserve existing journals, tasks and connections. No migration here.
+
+Local evidence on the combined worktree based on `cdfe38b` includes both
+non-GTK Rust runs (540 passed and 17 ignored per run), 55 mapped Rust/CLI
+tests, both formatting checks, the version check and Drift. The separate
+server release suite passed 242 tests with five ignored. Server Clippy passed.
+The Mac debug app and iOS simulator app built from regenerated bindings.
+MomentumKit passed 301 tests and MomentumMobile passed 181 host tests.
+All four focused iOS 26.5 simulator tests passed on an isolated iPhone 17.
+They cover Bonjour filtering, largest-text pairing layout, Shortcuts
+confirmation and shared-link capture with categorization or fallback.
+Linux and Android runtime checks, physical Apple devices, live networking
+and hosted release validation remain outside this local integration check.
+
+## 2026-12-20 Internal TestFlight 0.5.1 (515)
+
+F-026/F-077 and B-222. Build 515 uses `cdfe38b` plus local iOS Bonjour
+changes. The previous 514 build included separate work on Shortcuts and task
+capture outside this branch. No changes to task files or the sync protocol.
+The build number is an archive override. The public release tag stays unchanged.
+
+Apple reported both 0.5.1 (515) builds VALID, INTERNAL_ONLY and IN_BETA_TESTING.
+Verified Internal Testers access and en-US What to Test notes on each build.
+The iOS app and share extension passed signature, version and App Group checks.
+The universal Mac installer passed the TestFlight channel, sandbox, network and
+payload checks. English and German local network purpose strings were present
+in the exported IPA.
+
+The iOS 26.5 simulator with the release core passed Bonjour candidate filtering,
+largest-text layout and a two-peer exchange with Keychain identity reuse across
+restart. An initial unsigned test host could not start the peers. The project's
+ad hoc simulator signing resolved it. No production stores were opened.
+
+On physical devices, allow Local Network, open Nearby Devices on both, choose
+a peer and enter the code shown on the other screen. Add a disposable task
+on iPhone and complete it on Mac. Check the reverse update, then reopen both
+apps. Pair only stores whose tasks should merge. Use the IP option for routed
+networks. Real iPhone/Mac discovery and the live tailnet remain unverified.
+
 ## 2026-12-19 LibreSync 0.5.1
 
 Tested in the isolated `task/0.5.1-libresync` worktree based on `559c2d7`
@@ -40,6 +196,16 @@ Remaining acceptance includes B-001 physical Linux/Mac, a real tailnet,
 mobile suspension, native screen reader output and first-time pairing with
 a person on each platform. The new UI remains Implemented. Keep the current
 protocol until a separate decision on exchanging custom listener ports.
+
+### 2026-12-18 — Shared-link auto-categorization (F-031b)
+
+- Create Task offers an opt-in Apple Foundation Models categorizer for shared links. It passes the page title, hostname, and bounded lists of existing categories, with no HTTP request or URL path/query disclosure to the model. It ignores out-of-range suggestions and rechecks category IDs immediately before saving. A two-second deadline, unavailable model, or refusal leaves the deterministic exact-tag fallback in place.
+- Apple clients built; 12 focused category/automation tests passed. Isolated iOS 26.5 and 27.2 simulator runs both preserved Today, URL notes, the exact Swift tag, explicit project choice, and the existing tab. Automatic project selection did not complete: 26.5 reported a model runtime error; 27.2 reached the time limit. Live Shortcuts registration and notification tap were not exercised.
+
+### 2026-12-18 — Apple Shortcuts confirmation (F-031a)
+
+- Added a background **Notify Task Added** action to use after **Create Task**. The original intent and task creation are unchanged; no task text or URL is shown on the lock screen. Shortcuts can use the Boolean result to fall back to its own confirmation.
+- Both Apple clients built and exported the intent metadata. The focused iOS simulator test passed for unique, immediate, privacy-preserving notifications that remain separate from reminders. Native delivery, tapping with Momentum closed, and shortcut propagation still require updated, signed apps.
 
 ## 2026-12-17 Voice Quick Add saves directly (F-090 / MVP-027–029)
 

@@ -128,6 +128,12 @@ impl MomentumWindow {
             }
         }
     }
+    pub(crate) fn p2p_visible_catch_up(&self) {
+        if self.is_visible() && self.p2p_enabled() && !self.imp().nearby_syncing.get() {
+            self.engine().p2p_foreground();
+        }
+    }
+
     /// Discover linked devices and exchange ops with each; results arrive as events.
     pub fn p2p_sync_now(&self) {
         if !self.p2p_enabled() || self.imp().syncing.get() || self.imp().nearby_syncing.get() {
@@ -229,6 +235,27 @@ impl MomentumWindow {
                 }
             ),
         );
+        let tailscale = adw::SwitchRow::builder()
+            .title(gettext("Prefer Tailscale"))
+            .subtitle(gettext(
+                "Share this device’s Tailscale-range IP and port with linked devices. Try shared addresses before LAN.",
+            ))
+            .active(engine.p2p_prefer_tailscale())
+            .build();
+        tailscale.connect_active_notify(glib::clone!(
+            #[weak(rename_to = w)]
+            self,
+            move |row| {
+                let engine = w.engine();
+                if row.is_active() != engine.p2p_prefer_tailscale()
+                    && engine.p2p_set_prefer_tailscale(row.is_active()).is_err()
+                {
+                    row.set_active(engine.p2p_prefer_tailscale());
+                    w.toast(&gettext("Couldn’t update the Tailscale preference."));
+                }
+            }
+        ));
+        me.add(&tailscale);
         page.add(&me);
 
         let nearby = adw::PreferencesGroup::builder()
@@ -330,11 +357,29 @@ impl MomentumWindow {
                         .last_seen_ms
                         .map(|t| format!("{} {}", gettext("Last synced"), crate::window::ago_text(t)))
                         .unwrap_or_else(|| gettext("Not synced yet"));
+                    let seen = match &d.last_sync_ip {
+                        Some(ip) => format!("{}\n{}: {}", seen, gettext("Last sync IP"), ip),
+                        None => seen,
+                    };
                     let row = adw::ActionRow::builder()
                         .title(glib::markup_escape_text(&d.name))
                         .subtitle(seen)
                         .build();
                     row.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
+                    let edit = gtk::Button::builder()
+                        .icon_name("document-edit-symbolic")
+                        .tooltip_text(gettext("Edit device"))
+                        .valign(gtk::Align::Center)
+                        .css_classes(["flat"])
+                        .build();
+                    edit.connect_clicked(glib::clone!(
+                        #[weak]
+                        w,
+                        #[strong]
+                        d,
+                        move |_| w.p2p_edit_device(&d)
+                    ));
+                    row.add_suffix(&edit);
                     let unlink = gtk::Button::builder()
                         .label(gettext("Unlink"))
                         .valign(gtk::Align::Center)
@@ -372,6 +417,50 @@ impl MomentumWindow {
         ));
         dialog.present(Some(self));
     }
+    fn p2p_edit_device(&self, device: &NearbyDevice) {
+        let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let name = adw::EntryRow::builder().title(gettext("Local name")).build();
+        name.set_text(&device.name);
+        let address = adw::EntryRow::builder()
+            .title(gettext("IP address and optional port"))
+            .build();
+        address.set_text(device.manual_address.as_deref().unwrap_or_default());
+        fields.append(&name);
+        fields.append(&address);
+        if let Some(current) = &device.address {
+            fields.append(&gtk::Label::new(Some(current)));
+        }
+        let dlg = adw::AlertDialog::builder()
+            .heading(gettext("Edit device"))
+            .body(gettext(
+                "Leave the address blank for automatic routing. Clear the name to restore the original.",
+            ))
+            .extra_child(&fields)
+            .default_response("save")
+            .build();
+        crate::typography::register_interface_root(&dlg);
+        dlg.add_responses(&[("cancel", &gettext("Cancel")), ("save", &gettext("Save"))]);
+        dlg.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+        let id = device.device_id.clone();
+        dlg.connect_response(
+            None,
+            glib::clone!(
+                #[weak(rename_to = w)]
+                self,
+                move |_, response| {
+                    if response == "save"
+                        && w.engine()
+                            .p2p_edit_device(id.clone(), name.text().to_string(), address.text().to_string())
+                            .is_err()
+                    {
+                        w.toast(&gettext("Couldn’t save. Check the name and IP address and try again."));
+                    }
+                }
+            ),
+        );
+        dlg.present(Some(self));
+    }
+
     fn p2p_ask_code(&self, device: Option<&NearbyDevice>) {
         let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
         let address = gtk::Entry::builder().placeholder_text(gettext("IP address")).build();
@@ -512,6 +601,26 @@ fn manual_pairing_links_two_gtk_windows_and_delivers_a_task() {
         }
         assert_eq!(left.engine().p2p_devices()[0].name, "right");
         assert_eq!(right.engine().p2p_devices()[0].name, "left");
+        dialog.close();
+        pump_ms(300);
+        left.p2p_edit_device(&left.engine().p2p_devices()[0]);
+        pump_ms(80);
+        let editor = descendants(left.upcast_ref())
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<adw::AlertDialog>().ok())
+            .find(|dlg| dlg.has_response("save"))
+            .unwrap();
+        let fields = editor.extra_child().unwrap();
+        let alias = fields.first_child().unwrap().downcast::<adw::EntryRow>().unwrap();
+        let ip = alias.next_sibling().unwrap().downcast::<adw::EntryRow>().unwrap();
+        alias.set_text("Office");
+        let route = format!("127.0.0.1:{}", other.port);
+        ip.set_text(&route);
+        editor.emit_by_name::<()>("response", &[&"save"]);
+        let saved = &left.engine().p2p_devices()[0];
+        assert_eq!(saved.name, "Office");
+        assert_eq!(saved.manual_address.as_deref(), Some(route.as_str()));
+        editor.close();
         assert!(
             left.engine()
                 .add_task("GTK peer delivery".into(), momentum_core::View::Today)
@@ -524,9 +633,20 @@ fn manual_pairing_links_two_gtk_windows_and_delivers_a_task() {
             pump_ms(20);
         }
         assert_eq!(right.engine().all_tasks()[0].title, "GTK peer delivery");
+        for _ in 0..100 {
+            if [left.engine(), right.engine()]
+                .iter()
+                .all(|e| e.p2p_devices()[0].last_sync_ip.is_some())
+            {
+                break;
+            }
+            pump_ms(20);
+        }
+        for engine in [left.engine(), right.engine()] {
+            assert_eq!(engine.p2p_devices()[0].last_sync_ip.as_deref(), Some("127.0.0.1"));
+        }
         left.engine().p2p_stop();
         right.engine().p2p_stop();
-        dialog.close();
         left.close();
         right.close();
     });

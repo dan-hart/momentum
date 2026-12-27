@@ -1077,6 +1077,8 @@ private actor SyncNearbyProbe: NearbyRuntime {
     func beginPairing() -> String? { "123456" }
     func endPairing() {}
     func link(address: String, code: String) throws {}
+    func edit(id: String, name: String, address: String) {}
+    func setPreferTailscale(_ enabled: Bool) {}
     func unlink(id: String) {}
     func syncNow() -> UInt64 {
         syncs += 1

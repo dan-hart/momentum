@@ -159,13 +159,15 @@ credentials, encryption password and sync folder intact during this diagnosis.
 LibreSync exchanges encrypted task data directly between linked peers while Momentum
 is open. The lifecycle starts only for the selected foreground provider, stops and
 drains on provider/background/restore transitions, reuses its Keychain-backed identity,
-and coalesces local edits before syncing. Manual **Sync Now** remains available.
+and requests an immediate exchange each time a linked listener starts. Local
+edits coalesce before syncing. Manual **Sync Now** remains available. See
+[link editing and Tailscale](../docs/P2P.md#editing-a-link) for routing options.
 
 Low Power Mode pauses automatic sync and discretionary Spotlight/background-refresh
 work. **Sync Now**, task editing and already scheduled local notifications remain
 available. Automatic work resumes when Low Power Mode turns off.
 
-Automatic sync uploads edits 10 seconds after they settle and polls every 150 seconds
+Nextcloud automatic sync uploads edits 10 seconds after they settle and polls every 150 seconds
 while the app is open; pulling down any list reloads it and runs one exchange right away.
 
 **Sync in the background** (Settings › Sync, on by default) asks iOS for an occasional

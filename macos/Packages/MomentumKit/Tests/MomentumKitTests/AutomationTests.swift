@@ -51,6 +51,31 @@ import Testing
         #expect(task.project == "Home")
     }
 
+    @Test func sharedLinkCategoriesSaveAtomicallyWithoutOverridingExplicitChoices() throws {
+        let h = Harness()
+        let automation = TaskAutomation(state: h.state)
+        let link = "https://example.test/page?query=keep"
+        let title = "Article to read"
+        let guessed = SharedLinkCategorization(projectID: h.projectId("Home"),
+                                                tagIDs: [h.tagId("urgent"), "stale"])
+        let before = h.engine.allTasks().count
+        let task = try automation.create(title: title, notes: link, categorization: guessed)
+        let detail = try #require(h.engine.taskDetail(id: task.id))
+        #expect(h.engine.allTasks().count == before + 1)
+        #expect(task.title == title)
+        #expect(task.project == "Home")
+        #expect(detail.notes == link)
+        #expect(detail.dueDay == today())
+        #expect(detail.tagIds == [h.tagId("urgent")])
+
+        let explicitProject = try #require(h.engine.projects().first { $0.title != "Home" })
+        let fixedDay = try #require(Strings.date(fromDay: "2030-02-03"))
+        let explicit = try automation.create(title: title, notes: link, projectId: explicitProject.id,
+                                             dueDate: fixedDay, categorization: guessed)
+        #expect(explicit.project == explicitProject.title)
+        #expect(explicit.dueDate == fixedDay)
+    }
+
     @Test func queriesUseCoreViewMembershipAndExplicitCompletionFiltering() throws {
         let h = Harness()
         let automation = TaskAutomation(state: h.state)

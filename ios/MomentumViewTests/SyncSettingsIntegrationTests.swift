@@ -542,6 +542,28 @@ import XCTest
         }
     }
 
+    func testLibreSyncBonjourMatchesOnlyOtherMomentumDevices() throws {
+        let peer = P2pInfo(deviceName: "Office Mac", deviceId: "mac", port: 52345)
+        var txt = NetService.dictionary(fromTXTRecord: LibreSyncBonjour.record(for: peer))
+        XCTAssertEqual(txt["app_id"], Data("io.github.dan_hart.Momentum".utf8))
+        var socket = sockaddr_in()
+        socket.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        socket.sin_family = sa_family_t(AF_INET)
+        socket.sin_addr.s_addr = inet_addr("192.0.2.4")
+        let ipv4 = withUnsafeBytes(of: socket) { Data($0) }
+        func resolve(_ id: String) -> NearbyDevice? {
+            LibreSyncBonjour.resolve(txt, addresses: [Data(), ipv4], port: 54321, localID: id)
+        }
+        let found = try XCTUnwrap(resolve("iphone"))
+        XCTAssertEqual(found.name, "Office Mac")
+        XCTAssertEqual(found.address, "192.0.2.4:54321")
+        XCTAssertNil(resolve("mac"))
+        XCTAssertEqual(LibreSyncBonjour.combine([found], [found], linked: []), [found])
+        XCTAssertTrue(LibreSyncBonjour.combine([found], [found], linked: [found]).isEmpty)
+        txt["app_id"] = Data("another.application".utf8)
+        XCTAssertNil(resolve("iphone"))
+    }
+
     func testLibreSyncDeviceManagementFitsPhoneAndPadAtLargestText() async throws {
         let state = NearbyLifecycle(runtime: RenderNearbyRuntime(), allowed: true)
         state.setSelected(true)
@@ -685,7 +707,7 @@ private actor RenderNearbyRuntime: NearbyRuntime {
     func snapshot() -> NearbySnapshot {
         NearbySnapshot(
             linked: [NearbyDevice(deviceId: "linked", name: "Kitchen Mac", address: nil,
-                                  lastSeenMs: 1_789_660_000_000, linked: true)],
+                                  lastSeenMs: 1_789_660_000_000, linked: true, lastSyncIp: "100.123.100.121")],
             discovered: [NearbyDevice(deviceId: "new", name: "Office iPad",
                                       address: "127.0.0.1:42425", lastSeenMs: nil, linked: false)],
             status: SyncStatus(syncing: false, pendingOps: 2, lastNextcloudMs: 0,
@@ -695,6 +717,8 @@ private actor RenderNearbyRuntime: NearbyRuntime {
     func beginPairing() -> String? { "123456" }
     func endPairing() {}
     func link(address: String, code: String) throws {}
+    func edit(id: String, name: String, address: String) {}
+    func setPreferTailscale(_ enabled: Bool) {}
     func unlink(id: String) {}
     func syncNow() -> UInt64 { 1 }
 }

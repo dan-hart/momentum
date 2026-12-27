@@ -367,6 +367,8 @@ struct DevicesSheet: SwiftUI.View {
                     }
                     Button(String(localized: "Show a new code")) { state.showDevices() }
                 }
+                TailnetPreference(enabled: state.preferTailscale) { try state.setPreferTailscale($0) }
+                    .disabled(state.p2pInfo == nil)
                 if state.pairingCode != nil {
                     Section {
                         if state.pairingFailed {
@@ -412,10 +414,14 @@ struct DevicesSheet: SwiftUI.View {
                     }
                     ForEach(state.nearbyLinked, id: \.deviceId) { d in
                         LabeledContent {
+                            PeerEditButton(device: d) { name, address in
+                                try state.editDevice(id: d.deviceId, name: name, address: address)
+                            }
                             Button(String(localized: "Unlink"), role: .destructive) { unlinking = d }
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(d.name)
+                                LastSyncAddress(d).appFont(.caption)
                                 Text(d.lastSeenMs.map { String(localized: "Last synced \(Strings.ago($0))") }
                                     ?? String(localized: "Not synced yet"))
                                     .appFont(.caption).foregroundStyle(.secondary)

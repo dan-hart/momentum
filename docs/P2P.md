@@ -23,6 +23,59 @@ confirm you have the right device before unlinking and pairing it again.
 Only link devices whose tasks you want to combine. Release and Devel builds
 can see each other.
 
+### Editing a link
+
+Choose **Edit device** beside a linked device. The name is local to this
+installation. Clear it to use the peer’s name again. An IP address with an
+optional port takes priority over automatic routes. Clear it to return to
+automatic selection. Editing a link keeps its paired identity and fingerprint.
+
+**Last sync IP** on a linked row shows the remote IP observed during the
+last successful task exchange, including an incoming connection. Compare it
+with the address in Tailscale. The IP stays on this installation and changes
+only after another successful exchange. Previously linked devices need one
+exchange after upgrading. Editing, discovery and failed attempts do not count.
+
+Enable **Prefer Tailscale** on each participating device. This device-wide
+preference starts off. It shares a candidate IPv4 address in the shared
+100.64.0.0/10 range and the actual listener port with the linked group via an
+optional field on the existing capability record, even with settings sync off.
+Momentum looks for tunnel interfaces, excluding the phone’s cellular address.
+Other VPNs and carriers can use that range. Momentum cannot confirm which VPN
+owns it. Use the manual address if multiple interfaces match. No Tailscale
+login or SDK is built in. The devices need a working network route between them.
+
+Allow one successful exchange to learn the address, or enter it manually
+for the first connection. Opted-in clients try the hint before the saved
+address, then retry through discovery. Turning off the preference withdraws
+the hint on the next successful exchange. An explicitly entered address or
+an address learned from a previous connection may still be used.
+
+### Automatic catch-up and desktop backups
+
+LibreSync requests an exchange when its listener starts and when Momentum
+returns to the foreground. A visible Linux window also checks every 15 seconds
+unless already syncing. Hidden windows retain the background schedule.
+On iOS, an available network path triggers a fresh attempt. With Prefer Tailscale
+on, Momentum retries four seconds later to allow the tunnel to reconnect.
+Keep both apps open when checking Wi-Fi to cellular handoff. A manually
+configured LAN address still takes priority, so clear it for this test.
+Linked devices must be reachable. Android’s battery
+saver and local network permission still govern listener startup.
+
+On Linux and macOS, find the newest 30 daily task exports under
+`libresync-backups/` in the active profile. Linux normally uses
+`$XDG_DATA_HOME/momentum` (default `~/.local/share/momentum`), macOS uses
+Application Support under `momentum`, and sandboxed builds may use an app
+container. Look for `momentum-YYYY-MM-DD.json` and use Import Backup.
+These are private, unencrypted task files without settings or credentials.
+They stay on disk when switching providers. Erasing local tasks removes them.
+
+Momentum writes the first copy before starting the desktop listener, then
+checks for a new local day every five minutes while running. A failed startup
+backup prevents listener startup. Check storage space and permissions and retry.
+No copies are made for days when Momentum is closed.
+
 ### If the other device is missing
 
 - Check that both apps are open on the same LAN or on a reachable tailnet.
@@ -60,6 +113,11 @@ state (`state.bin`), op journal and device list live in `p2p/` under the data di
 
 ## Network
 
+While the iOS pairing screen shows a code, it also publishes the listener
+and looks up peers using Apple's Bonjour service. If you denied Local Network
+access, allow it for Momentum in Settings → Privacy & Security → Local Network
+and reopen Nearby Devices.
+
 - TCP on port 52345 (any free port if that one is taken, for example a Devel build next to
   the release) and multicast UDP 5353 for mDNS discovery. Fedora Workstation's default
   firewall zone allows both; on Fedora Server or with ufw open them as described in
@@ -70,7 +128,15 @@ state (`state.bin`), op journal and device list live in `p2p/` under the data di
   `com.codedbydan.Momentum`.
 - Try saved addresses first. Discovery retries missed peers. The listener learns the
   authenticated IP, never the ephemeral source port. Pairing by IP works without
-  an initial LAN meeting. The existing task, journal and wire formats are unchanged.
+  an initial LAN meeting. Task records are unchanged. Older clients
+  can ignore the optional address on the capability record.
+
+## Self-hosted AlwaysOn
+
+The [server workspace](../sync/libresync/README.md) uses LibreSync 0.8 managed
+pairing. The direct device flow above uses a six-digit code and remains
+independent. Do not enter the server address in Link by IP or reuse existing
+device journals, keys or Nextcloud folders for a managed store.
 
 ## Building
 

@@ -11,6 +11,8 @@ public protocol NearbyRuntime: Sendable {
     func beginPairing() async -> String?
     func endPairing() async
     func link(address: String, code: String) async throws
+    func edit(id: String, name: String, address: String) async throws
+    func setPreferTailscale(_ enabled: Bool) async throws
     func unlink(id: String) async
     func syncNow() async throws -> UInt64
 }
@@ -105,6 +107,15 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
             throw error
         }
     }
+    public private(set) var preferTailscale = false
+    public func edit(id: String, name: String, address: String) async throws {
+        try await runtime.edit(id: id, name: name, address: address)
+        await refresh()
+    }
+    public func setPreferTailscale(_ enabled: Bool) async throws {
+        try await runtime.setPreferTailscale(enabled)
+        await refresh()
+    }
     public func unlink(id: String) async {
         await runtime.unlink(id: id)
         await refresh()
@@ -156,6 +167,7 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
             return
         }
         let snapshot = await runtime.snapshot()
+        preferTailscale = snapshot.preferTailscale
         linked = snapshot.linked
         discovered = snapshot.discovered
         status = snapshot.status

@@ -641,6 +641,8 @@ impl MomentumWindow {
         self.connect_is_active_notify(|window| {
             if !window.is_active() {
                 crate::sound::stop();
+            } else if window.p2p_enabled() {
+                window.engine().p2p_foreground();
             }
         });
         crate::typography::register_content_root(&*imp.add_entry);
@@ -1205,6 +1207,21 @@ impl MomentumWindow {
             ),
         );
         self.update_sync_button();
+        // A peer returning to the network may have missed our last push.
+        // Leave hidden windows on the background reconciliation schedule.
+        glib::timeout_add_seconds_local(
+            15,
+            glib::clone!(
+                #[weak(rename_to = w)]
+                self,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move || {
+                    w.p2p_visible_catch_up();
+                    glib::ControlFlow::Continue
+                }
+            ),
+        );
         let phase = Rc::new(Cell::new(crate::empty_messages::local_phase()));
         glib::timeout_add_seconds_local(
             30,

@@ -113,6 +113,9 @@ impl Engine {
         momentum_sync::clear_validated_baseline(store.dir())?;
         clear_local_transport_files(store.dir(), reset_settings)?;
         if erase_tasks {
+            for path in automatic_backups(store.dir())? {
+                fs::remove_file(path)?;
+            }
             store.state = AppData::fresh();
             store.pending.clear();
             store.save_without_backup_recovery(portable_bytes.as_deref())?;
@@ -222,6 +225,58 @@ fn remove_if_present(result: io::Result<()>) -> io::Result<()> {
     }
 }
 
+// Never rotate unrelated exports or follow a replaced directory on erase.
+fn automatic_backups(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let dir = root.join("libresync-backups");
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Err(io::Error::other("Invalid LibreSync backup directory")),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e),
+    }
+    let mut paths = vec![];
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(day) = name
+            .to_str()
+            .and_then(|s| s.strip_prefix("momentum-"))
+            .and_then(|s| s.strip_suffix(".json"))
+        else {
+            continue;
+        };
+        if day.len() == 10 && momentum_model::parse_day(day).is_some() && entry.file_type()?.is_file() {
+            paths.push(entry.path());
+        }
+    }
+    paths.sort();
+    Ok(paths)
+}
+
+#[cfg(all(feature = "p2p", any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn daily_backup(store: &Store, day: &str) -> Result<(), CoreError> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = store.dir().join("libresync-backups");
+    match fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        result => result?,
+    }
+    let mut paths = automatic_backups(store.dir())?;
+    let path = dir.join(format!("momentum-{day}.json"));
+    if !paths.contains(&path) {
+        let body = serde_json::to_vec(&json!({"data": store.state, "timestamp": now_ms(), "crossModelVersion": 4.5}))
+            .map_err(invalid_backup)?;
+        if !matches!(write_backup(&path, &body)?, Message::BackupExported) {
+            return Err(io::Error::other("Could not verify LibreSync backup").into());
+        }
+        paths.push(path);
+    }
+    for old in paths.iter().rev().skip(30) {
+        fs::remove_file(old)?;
+    }
+    Ok(())
+}
+
 fn clear_local_transport_files(dir: &Path, reset_settings: bool) -> io::Result<()> {
     let nearby = dir.join("p2p");
     match fs::symlink_metadata(&nearby) {
@@ -320,6 +375,30 @@ fn write_backup_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(feature = "p2p", any(target_os = "linux", target_os = "macos")))]
+    #[test]
+    fn daily_exports_rotate_restore_and_erase_only_managed_files() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = Engine::open_checked(root.path().to_string_lossy().into_owned()).unwrap();
+        engine.add_task_for_today("Before".into());
+        for day in 1..=31 {
+            daily_backup(&engine.lock().store, &format!("2026-01-{day:02}")).unwrap();
+        }
+        let paths = automatic_backups(root.path()).unwrap();
+        assert_eq!(paths.len(), 30);
+        assert!(paths[0].ends_with("momentum-2026-01-02.json"));
+        let other = paths[0].with_file_name("manual.json");
+        fs::write(&other, "keep").unwrap();
+        engine.add_task_for_today("After".into());
+        daily_backup(&engine.lock().store, "2026-01-31").unwrap();
+        engine.import_backup(paths[29].to_string_lossy().into_owned()).unwrap();
+        let state = serde_json::to_string(&engine.lock().store.state).unwrap();
+        assert!(state.contains("Before") && !state.contains("After"));
+        engine.reset_local_data(true, false).unwrap();
+        assert!(automatic_backups(root.path()).unwrap().is_empty());
+        assert!(other.exists());
+    }
 
     #[cfg(unix)]
     #[test]

@@ -50,6 +50,7 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        if ShortcutSaveConfirmation.matches(notification.request) { return [.banner, .list] }
         guard Self.route(for: notification.request) != nil else { return [] }
         if notification.request.content.badge != nil {
             await MobileAppModel.shared.notifications.refreshBadge()

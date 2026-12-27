@@ -37,6 +37,7 @@ data class PlatformState(
     val statusPersistenceError: String? = null,
     val revision: Long = 0,
     val pairingCode: String? = null,
+    val preferTailscale: Boolean = false,
     val nearbyAddresses: List<String> = emptyList(),
     val devices: List<NearbyDevice> = emptyList(),
     val discovered: List<NearbyDevice> = emptyList(),
@@ -427,6 +428,22 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
         } }
     }
 
+    suspend fun editPeer(id: String, name: String, address: String) = withContext(Dispatchers.IO) {
+        control.withLock {
+            check(repository.settings().provider == SyncProvider.LibreSync && foregroundRequested && !restorePaused)
+            repository.read { p2pEditDevice(id, name, address) }
+            refreshNearby()
+        }
+    }
+
+    suspend fun preferTailscale(enabled: Boolean) = withContext(Dispatchers.IO) {
+        guarded { control.withLock {
+            check(repository.settings().provider == SyncProvider.LibreSync && foregroundRequested && !restorePaused)
+            repository.read { p2pSetPreferTailscale(enabled) }
+            refreshNearby()
+        } }
+    }
+
     suspend fun unlink(id: String) = withContext(Dispatchers.IO) {
         guarded { control.withLock {
             check(repository.settings().provider == SyncProvider.LibreSync && foregroundRequested && !restorePaused)
@@ -717,7 +734,8 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
     private suspend fun refreshNearby() {
         val result = repository.read { p2pDevices() to if (pairingRequested) p2pDiscovered() else emptyList() }
         val addresses = if (pairingRequested) repository.read { p2pInfo()?.port }?.let { nearbyAddresses(it) }.orEmpty() else emptyList()
-        mutable.update { it.copy(devices = result.first, discovered = result.second, nearbyAddresses = addresses) }
+        val prefer = repository.read { p2pPreferTailscale() }
+        mutable.update { it.copy(preferTailscale = prefer, devices = result.first, discovered = result.second, nearbyAddresses = addresses) }
     }
 
     private fun hasLocalNetworkAccess() = Build.VERSION.SDK_INT < 37 ||

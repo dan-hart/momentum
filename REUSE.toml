@@ -28,3 +28,9 @@ path = ["data/resources/sounds/soft-knock.wav", "macos/Packages/MomentumKit/Sour
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Dan Hart"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["sync/libresync/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Dan Hart"
+SPDX-License-Identifier = "AGPL-3.0-only"

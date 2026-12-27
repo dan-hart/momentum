@@ -156,7 +156,19 @@
  };
 --- a/discovery.rs
 +++ b/discovery.rs
-@@ -509,7 +509,7 @@
+@@ -92,7 +92,10 @@
+     properties.insert("device_id".to_string(), identity.device_id.clone());
+     properties.insert("user_id".to_string(), identity.user_id.clone());
+
+-    let ips = local_ips(listen.ip())?;
++    // Overlay hints belong in the opted-in paired channel, not LAN discovery.
++    let mut ips = local_ips(listen.ip())?;
++    ips.retain(|ip| !matches!(ip, IpAddr::V4(v4) if matches!(v4.octets(), [100, 64..=127, _, _])));
++    if ips.is_empty() { return Err(Error::Protocol("no LAN address".into())); }
+     let host_name = format!("{}.local.", identity.device_id);
+     let service = ServiceInfo::new(
+         SERVICE_TYPE,
+@@ -509,7 +512,7 @@
      Some(SocketAddr::new(ip, port))
  }
 

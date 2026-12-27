@@ -275,7 +275,7 @@ struct SyncSettings: View {
                 .disabled(!state.canSync || state.folderCopyInProgress)
                 .accessibilityIdentifier("sync-now").settingsTarget("sync.status")
                 NavigationLink { LibreSyncSettings(state: nearby) } label: {
-                    SyncSettingsLabel("Nearby Devices", symbol: "antenna.radiowaves.left.and.right")
+                    SyncSettingsLabel("Nearby Devices", symbol: "arrow.triangle.2.circlepath")
                         .frame(minHeight: 44)
                 }
                 .disabled(nearby.phase != .running)
@@ -674,7 +674,7 @@ private struct SyncProviderSettings: View {
     var symbol: String {
         if needsAttention { return "exclamationmark.circle" }
         if syncing { return "arrow.trianglehead.2.clockwise.rotate.90" }
-        if state.provider == .libresync { return "antenna.radiowaves.left.and.right" }
+        if state.provider == .libresync { return "arrow.triangle.2.circlepath" }
         return lastSync == nil ? "clock" : "checkmark.circle"
     }
 
@@ -764,6 +764,7 @@ struct SyncStatusToolbarButton: View {
 struct LibreSyncSettings: View {
     @Bindable var state: NearbyLifecycle
     let automaticallyPairs: Bool
+    @State private var bonjour = LibreSyncBonjour()
     @State private var linking: NearbyDevice?
     @State private var unlinking: NearbyDevice?
 
@@ -773,17 +774,22 @@ struct LibreSyncSettings: View {
     }
 
     var body: some View {
-        LibreSyncDeviceList(state: state, linking: $linking, unlinking: $unlinking)
+        LibreSyncDeviceList(state: state, linking: $linking, unlinking: $unlinking, nativeDevices: bonjour.devices)
             .navigationTitle("Nearby Devices")
             .navigationBarTitleDisplayMode(.inline)
             .momentumNavigationCanvas()
             .task { if automaticallyPairs { _ = await state.beginPairing() } }
             .task(id: state.pairingCode) {
-                guard automaticallyPairs, let code = state.pairingCode else { return }
+                bonjour.stop()
+                guard automaticallyPairs, let code = state.pairingCode, let info = state.info else { return }
+                bonjour.start(info)
                 do { try await Task.sleep(for: .seconds(300)) } catch { return }
                 if state.pairingCode == code { await state.endPairing() }
             }
-            .onDisappear { if automaticallyPairs { Task { await state.endPairing() } } }
+            .onDisappear {
+                bonjour.stop()
+                if automaticallyPairs { Task { await state.endPairing() } }
+            }
             .sheet(isPresented: Binding(get: { linking != nil }, set: { if !$0 { linking = nil } })) {
                 if let device = linking {
                     LibreSyncLinkSheet(state: state, device: device) { linking = nil }
@@ -806,6 +812,10 @@ struct LibreSyncDeviceList: View {
     @Bindable var state: NearbyLifecycle
     @Binding var linking: NearbyDevice?
     @Binding var unlinking: NearbyDevice?
+    var nativeDevices: [NearbyDevice] = []
+    private var candidates: [NearbyDevice] {
+        LibreSyncBonjour.combine(nativeDevices, state.discovered, linked: state.linked)
+    }
     @State private var manual = false
 
     var body: some View {
@@ -824,17 +834,19 @@ struct LibreSyncDeviceList: View {
                     .disabled(state.info == nil)
             }
 
+            TailnetPreference(enabled: state.preferTailscale) { try await state.setPreferTailscale($0) }
+                .disabled(state.phase != .running)
             if state.pairingCode != nil {
                 Section {
                     if state.pairingFailed {
                         AccessibleErrorMessage("Check the address and the other device’s code, then try again.")
                     }
-                    if state.discovered.isEmpty {
-                        Label("Searching for nearby devices…", systemImage: "antenna.radiowaves.left.and.right")
+                    if candidates.isEmpty {
+                        Label("Searching for nearby devices…", systemImage: "arrow.triangle.2.circlepath")
                             .foregroundStyle(AccentTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(state.discovered, id: \.deviceId) { device in
+                    ForEach(candidates, id: \.deviceId) { device in
                         Button {
                             linking = device
                         } label: {
@@ -883,6 +895,7 @@ struct LibreSyncDeviceList: View {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(device.name)
+                            LastSyncAddress(device).mobileFont(.caption)
                             if let lastSeen = device.lastSeenMs {
                                 Text(Date(timeIntervalSince1970: Double(lastSeen) / 1000),
                                      format: .dateTime.month().day().hour().minute())
@@ -896,11 +909,15 @@ struct LibreSyncDeviceList: View {
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer()
+                        PeerEditButton(device: device) { name, address in
+                            try await state.edit(id: device.deviceId, name: name, address: address)
+                        }
                         Button("Unlink", systemImage: "link.badge.minus", role: .destructive) {
                             unlinking = device
                         }
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 44, minHeight: 44)
+                        .buttonStyle(.borderless)
                         .accessibilityLabel("Unlink \(device.name)")
                     }
                 }

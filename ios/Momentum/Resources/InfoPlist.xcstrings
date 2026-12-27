@@ -34,6 +34,23 @@
           }
         }
       }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentum finds your other devices and syncs tasks with them on the local network."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momentum findet deine anderen Geräte im lokalen Netzwerk und synchronisiert Aufgaben mit ihnen."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

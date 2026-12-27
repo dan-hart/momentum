@@ -87,6 +87,10 @@ pub struct NearbyDevice {
     pub address: Option<String>,
     pub last_seen_ms: Option<u64>,
     pub linked: bool,
+    #[cfg_attr(feature = "ffi", uniffi(default = None))]
+    pub manual_address: Option<String>,
+    #[cfg_attr(feature = "ffi", uniffi(default = None))]
+    pub last_sync_ip: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,6 +271,8 @@ pub struct Runtime {
     /// Stop/restore wait for the complete store-commit/journal-acknowledgement pair.
     receive: Mutex<()>,
     cycle: Mutex<Option<SyncCycle>>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    automatic_backup: bool,
     /// Save commands also emit TaskFinished; their completion must not enqueue another save.
     state_saves: Mutex<std::collections::BTreeSet<u64>>,
     #[cfg(test)]
@@ -545,6 +551,7 @@ impl Runtime {
                     self.p2p.received_from(
                         &request.device,
                         &self.discovered.lock().unwrap_or_else(|e| e.into_inner()),
+                        false,
                     );
                     self.emit(P2pEvent::Notice {
                         message: Message::LinkedWith {
@@ -562,8 +569,10 @@ impl Runtime {
             }
             Event::SyncFinished { device, result, .. } => match result {
                 SyncResult::Success => {
-                    log::debug!("p2p: synced with {}", device.identity.device_id);
                     let applied = self.apply_inbox();
+                    if applied.is_ok() && self.p2p.sent_to(&device) {
+                        self.emit(P2pEvent::DevicesChanged);
+                    }
                     if let Some(cycle) = self.cycle.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                         match applied {
                             Ok(()) => {
@@ -583,14 +592,15 @@ impl Runtime {
                 }
             },
             Event::InboundSync { device, applied } => {
-                log::debug!("p2p: {} pushed {applied} entries", device.identity.device_id);
+                log::debug!("p2p: peer pushed {applied} entries");
                 self.save_transport_state();
-                self.p2p.received_from(&device, &[]);
                 if let Err(error) = self.apply_inbox() {
                     self.emit(P2pEvent::SyncCompleted {
                         cycle_id: None,
                         error: Some(error.to_string()),
                     });
+                } else if self.p2p.received_from(&device, &[], true) {
+                    self.emit(P2pEvent::DevicesChanged);
                 }
             }
             Event::TaskFinished { ticket, result } => {
@@ -716,6 +726,20 @@ impl Runtime {
                     if d.periodic.is_some_and(|t| t <= now) {
                         d.periodic = Some(now + Duration::from_secs(300));
                         break Box::new(|r: &Runtime| {
+                            #[cfg(any(target_os = "linux", target_os = "macos"))]
+                            if r.automatic_backup {
+                                if let Some(engine) = r.engine() {
+                                    let result =
+                                        crate::backup::daily_backup(&engine.lock().store, &momentum_model::today_str());
+                                    if let Err(error) = result {
+                                        r.emit(P2pEvent::SyncCompleted {
+                                            cycle_id: None,
+                                            error: Some(error.to_string()),
+                                        });
+                                        return;
+                                    }
+                                }
+                            }
                             if r.linked_count() != 0 {
                                 let _ = r.sync_now();
                             }
@@ -846,6 +870,10 @@ impl Engine {
         }
         let (dir, id, epoch, state) = {
             let g = self.lock();
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if demo_key_dir.is_none() {
+                crate::backup::daily_backup(&g.store, &momentum_model::today_str())?;
+            }
             (
                 g.store.dir().join("p2p"),
                 g.store.meta.client_id.clone(),
@@ -853,6 +881,8 @@ impl Engine {
                 serde_json::to_vec(&g.store.state).map_err(|e| CoreError::Invalid { message: e.to_string() })?,
             )
         };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let automatic_backup = demo_key_dir.is_none();
         let keys: Box<dyn momentum_p2p::KeyStore> = match demo_key_dir {
             Some(d) => Box::new(
                 momentum_p2p::FileKeyStore::new(std::path::PathBuf::from(d))
@@ -879,6 +909,9 @@ impl Engine {
             info.device_id,
             info.port
         );
+        // Pairing initiates its own exchange. An unlinked listener must still
+        // publish queued edits so a new peer can pull them immediately.
+        let initial_exchange = (!p2p.devices().is_empty()).then(Instant::now);
         let rt = Arc::new(Runtime {
             p2p,
             engine: Arc::downgrade(&self),
@@ -888,7 +921,7 @@ impl Engine {
             sched: Scheduler {
                 state: Mutex::new(Deadlines {
                     periodic: Some(Instant::now() + Duration::from_secs(300)),
-                    sync: Some(Instant::now() + Duration::from_secs(3)),
+                    task_sync: initial_exchange,
                     publish: true,
                     ..Default::default()
                 }),
@@ -900,6 +933,8 @@ impl Engine {
             stopped,
             receive: Mutex::new(()),
             cycle: Mutex::new(None),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            automatic_backup,
             state_saves: Mutex::new(Default::default()),
             #[cfg(test)]
             before_ack: Mutex::new(None),
@@ -923,11 +958,6 @@ impl Engine {
                 }
             })
             .ok();
-        let sched = rt.clone();
-        std::thread::Builder::new()
-            .name("momentum-p2p-schedule".into())
-            .spawn(move || sched.run_scheduler())
-            .ok();
         // Local changes wake the scheduler so pending ops are handed over right away.
         let signal = Arc::downgrade(&rt);
         self.lock().change_signal = Some(Arc::new(move || {
@@ -940,6 +970,11 @@ impl Engine {
         // queued events too, after publishing the runtime to callback consumers.
         drop(runtime);
         rt.publish_snapshot();
+        // Start only after the runtime and initial snapshot are available.
+        std::thread::Builder::new()
+            .name("momentum-p2p-schedule".into())
+            .spawn(move || rt.run_scheduler())
+            .ok();
         initial_wake.send(()).ok();
         Ok(info)
     }
@@ -958,6 +993,13 @@ impl Engine {
             port: r.p2p.listen_addr().port() as u32,
         })
     }
+    /// Wake the worker on app activation without blocking the UI or losing a
+    /// foreground request behind an exchange already in flight.
+    pub fn p2p_foreground(&self) {
+        if let Some(rt) = self.runtime().filter(|r| r.linked_count() > 0) {
+            rt.sched.update(|d| d.task_sync = Some(Instant::now()));
+        }
+    }
     /// Discover linked devices and exchange ops with each; results arrive as events.
     pub fn p2p_sync_now(&self) -> Result<u64, CoreError> {
         self.runtime().ok_or(CoreError::NotConfigured)?.sync_now()
@@ -968,12 +1010,22 @@ impl Engine {
         rt.p2p
             .devices()
             .into_iter()
-            .map(|d| NearbyDevice {
-                device_id: d.device_id,
-                name: d.name,
-                address: d.address.map(|a| a.to_string()),
-                last_seen_ms: d.last_seen,
-                linked: true,
+            .map(|d| {
+                let options = rt.p2p.peer_options(&d.device_id);
+                NearbyDevice {
+                    manual_address: options.address.map(|a| a.to_string()),
+                    device_id: d.device_id,
+                    name: if options.alias.is_empty() {
+                        d.name
+                    } else {
+                        options.alias
+                    },
+                    address: d.address.map(|a| a.to_string()),
+                    // Older timestamps also included pairing and discovery.
+                    last_seen_ms: d.last_sync_ip.and(d.last_seen),
+                    last_sync_ip: d.last_sync_ip.map(|ip| ip.to_string()),
+                    linked: true,
+                }
             })
             .collect()
     }
@@ -991,6 +1043,8 @@ impl Engine {
                 address: d.address.map(|a| a.to_string()),
                 last_seen_ms: None,
                 linked: false,
+                manual_address: None,
+                last_sync_ip: None,
             })
             .collect()
     }
@@ -1039,6 +1093,40 @@ impl Engine {
             .link(addr, code.trim())
             .map(|_| ())
             .map_err(|e| CoreError::Nearby { message: e.to_string() })
+    }
+    pub fn p2p_prefer_tailscale(&self) -> bool {
+        self.runtime().is_some_and(|rt| rt.p2p.prefer_tailscale())
+    }
+    pub fn p2p_set_prefer_tailscale(&self, enabled: bool) -> Result<(), CoreError> {
+        let rt = self.runtime().ok_or(CoreError::NotConfigured)?;
+        rt.p2p
+            .set_prefer_tailscale(enabled)
+            .map_err(|e| CoreError::Nearby { message: e.to_string() })?;
+        rt.refresh_settings_channel()?;
+        self.p2p_foreground();
+        Ok(())
+    }
+    pub fn p2p_edit_device(&self, device_id: String, name: String, address: String) -> Result<(), CoreError> {
+        let rt = self.runtime().ok_or(CoreError::NotConfigured)?;
+        let alias = name.trim().to_string();
+        if alias.chars().any(char::is_control) || alias.chars().count() > 128 {
+            return Err(CoreError::Invalid {
+                message: "Invalid device name".into(),
+            });
+        }
+        let address = if address.trim().is_empty() {
+            None
+        } else {
+            Some(direct_address(&address).ok_or_else(|| CoreError::Invalid {
+                message: "Invalid device address".into(),
+            })?)
+        };
+        rt.p2p
+            .edit_device(&device_id, momentum_p2p::PeerOptions { alias, address })
+            .map_err(|e| CoreError::Nearby { message: e.to_string() })?;
+        rt.emit(P2pEvent::DevicesChanged);
+        self.p2p_foreground();
+        Ok(())
     }
     pub fn p2p_unlink(&self, device_id: String) {
         if let Some(rt) = self.runtime() {
@@ -1719,6 +1807,67 @@ mod tests {
             .unwrap();
         wait_until(|| a.p2p_devices().len() == 1 && b.p2p_devices().len() == 1);
         a.p2p_end_pairing();
+    }
+
+    #[test]
+    fn relaunch_and_activation_pull_without_waiting_for_the_periodic_poll() {
+        use std::time::Duration;
+        let (source, _source_dir) = running();
+        let (reader, dir) = running();
+        pair(&source, &reader);
+        wait_until(|| reader.sync_status().last_nearby_ms > 0);
+        wait_until(|| {
+            reader.p2p_devices()[0].last_sync_ip.as_deref() == Some("127.0.0.1")
+                && source.p2p_devices()[0].last_sync_ip.as_deref() == Some("127.0.0.1")
+        });
+        let peer = reader.p2p_devices().remove(0);
+        let route = format!("127.0.0.1:{}", source.p2p_info().unwrap().port);
+        reader
+            .p2p_edit_device(peer.device_id.clone(), " Desk ".into(), route.clone())
+            .unwrap();
+        assert!(reader
+            .p2p_edit_device(peer.device_id.clone(), "Other".into(), "bad".into())
+            .is_err());
+        reader.p2p_set_prefer_tailscale(true).unwrap();
+        reader.p2p_stop();
+        drop(reader);
+
+        // Publish locally, but never let the source initiate another exchange.
+        let rt = source.runtime().unwrap();
+        rt.sched.update(|d| d.stop = true);
+        source.add_task_for_today("While closed".into());
+        rt.publish_pending().unwrap();
+        let reader = super::Engine::open_checked(dir.path().join("store").to_string_lossy().into_owned()).unwrap();
+        reader
+            .clone()
+            .p2p_start(
+                std::sync::Arc::new(Events(Default::default())),
+                std::sync::Arc::new(NoSecrets),
+                "Isolated fixture".into(),
+                Some(dir.path().join("keys").to_string_lossy().into_owned()),
+            )
+            .unwrap();
+        wait_until_timeout(Duration::from_secs(2), || {
+            reader.all_tasks().iter().any(|t| t.title == "While closed")
+        });
+        assert!(reader.p2p_prefer_tailscale());
+        let saved = reader.p2p_devices().remove(0);
+        assert_eq!(saved.name, "Desk");
+        assert_eq!(saved.last_sync_ip.as_deref(), Some("127.0.0.1"));
+        assert_eq!(saved.manual_address, Some(route));
+        source.add_task_for_today("While inactive".into());
+        rt.publish_pending().unwrap();
+        reader.p2p_foreground();
+        wait_until_timeout(Duration::from_secs(2), || {
+            reader.all_tasks().iter().any(|t| t.title == "While inactive")
+        });
+        reader
+            .p2p_edit_device(peer.device_id, String::new(), String::new())
+            .unwrap();
+        assert_eq!(reader.p2p_devices()[0].name, peer.name);
+        assert_eq!(reader.p2p_devices()[0].manual_address, None);
+        reader.p2p_stop();
+        source.p2p_stop();
     }
 
     #[test]

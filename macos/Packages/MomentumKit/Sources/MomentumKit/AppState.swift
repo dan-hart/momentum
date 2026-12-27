@@ -287,6 +287,7 @@ public final class AppState {
         applyP2pSetting()
         updateBackgroundActivity()
         guard visible else { return }
+        if prefs.p2pEnabled { engine.p2pForeground() }
         refresh()
         let due = windowReturnSyncDue(backgroundSync: prefs.backgroundSync,
                                       lastSyncMs: syncStatus.lastNextcloudMs, nowMs: nowMs())
@@ -321,6 +322,7 @@ public final class AppState {
         reminders.setForeground(active && !isDemo)
         if active { syncActivityAt = ProcessInfo.processInfo.systemUptime }
         guard active && !isDemo else { return nil }
+        if prefs.p2pEnabled { engine.p2pForeground() }
         return Task { await reminders.reactivate() }
     }
 
@@ -1420,7 +1422,17 @@ public final class AppState {
             toast(Strings.message(message))
         }
     }
+    public private(set) var preferTailscale = false
+    public func setPreferTailscale(_ enabled: Bool) throws {
+        try engine.p2pSetPreferTailscale(enabled: enabled)
+        refreshDevices()
+    }
+    public func editDevice(id: String, name: String, address: String) throws {
+        try engine.p2pEditDevice(deviceId: id, name: name, address: address)
+        refreshDevices()
+    }
     public func refreshDevices() {
+        preferTailscale = engine.p2pPreferTailscale()
         nearbyLinked = engine.p2pDevices()
         nearbyDiscovered = engine.p2pDiscovered()
     }

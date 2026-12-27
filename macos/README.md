@@ -190,6 +190,10 @@ Open Momentum once, then search **Momentum** in Shortcuts' action library:
 
 - **Create Task** — title, notes, plan, optional project and due date; returns a Task.
   Supports `#tags` and estimates. An explicit due date overrides the plan's date.
+  Turn on **Auto-categorize Shared Link** for a shortcut that writes one web URL in
+  Notes. Momentum uses Apple’s on-device model, if available, to choose existing
+  categories using the title and hostname. It never reads the page, changes the date,
+  or replaces an explicit project. If it can't classify quickly, it still saves.
 - **Find Tasks** — all, today, morning, tonight or upcoming; title contains filter and
   an include-completed switch. Today includes overdue tasks; archive is excluded.
 - **Set Task Completed** — complete or reopen one or more current tasks; returns the
@@ -197,6 +201,11 @@ Open Momentum once, then search **Momentum** in Shortcuts' action library:
   through this action. Use Momentum's Undo to reverse an accidental completion.
 - **Plan Tasks for Today** — returns the count changed, clearing previous time/reminders.
 - **Open Task** — brings Momentum forward and reveals the selected task.
+- **Notify Task Added** — optional confirmation after **Create Task**. The task
+  saves first, without opening Momentum. Tap Momentum’s own banner to open the
+  app. The action returns false if it could not post the banner; use Shortcuts’
+  **Show Notification** in that case if you want a non-tappable fallback.
+  Enable Momentum notifications on each device; Focus settings still apply.
 
 Task results expose ID, title, notes, project, due date and completion. Chain
 **Create Task → Open Task**, or **Find Tasks → Set Task Completed**. Other actions run

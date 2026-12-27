@@ -236,6 +236,8 @@ private actor NearbyRuntimeProbe: NearbyRuntime {
         discovered = []
         status.linkedDevices = 1
     }
+    func edit(id: String, name: String, address: String) {}
+    func setPreferTailscale(_ enabled: Bool) {}
     func unlink(id: String) {
         linked.removeAll { $0.deviceId == id }
         status.linkedDevices = UInt32(linked.count)

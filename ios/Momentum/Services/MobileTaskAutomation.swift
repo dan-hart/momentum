@@ -17,10 +17,11 @@ import MomentumMobile
     }
 
     func create(title: String, notes: String = "", planning: TaskPlanning = .today,
-                projectId: String? = nil, dueDate: Date? = nil) async throws -> AutomationTask {
+                projectId: String? = nil, dueDate: Date? = nil,
+                       categorization: SharedLinkCategorization = .init()) async throws -> AutomationTask {
         let worker = try await worker()
         let (task, outcome) = try await worker.automationCreate(title: title, notes: notes, planning: planning,
-                                                               projectId: projectId, dueDate: dueDate)
+                                                               projectId: projectId, dueDate: dueDate, categorization: categorization)
         await accept(outcome)
         return task
     }
@@ -36,6 +37,9 @@ import MomentumMobile
     func tasks(ids: [String]) async throws -> [AutomationTask] {
         let worker = try await worker()
         return try await worker.automationTasks(ids: ids)
+    }
+    func sharedLinkCategories() async throws -> SharedLinkCategories {
+        try await worker().sharedLinkCategories()
     }
     func projects() async throws -> [ProjectRef] {
         let worker = try await worker()
@@ -65,8 +69,9 @@ import MomentumMobile
 @MainActor enum MomentumAutomationRuntime {
     static var automation: MobileTaskAutomation { .init(model: .shared) }
     static func create(title: String, notes: String, planning: TaskPlanning,
-                       projectId: String?, dueDate: Date?) async throws -> AutomationTask {
-        try await automation.create(title: title, notes: notes, planning: planning, projectId: projectId, dueDate: dueDate)
+                       projectId: String?, dueDate: Date?,
+                       categorization: SharedLinkCategorization) async throws -> AutomationTask {
+        try await automation.create(title: title, notes: notes, planning: planning, projectId: projectId, dueDate: dueDate, categorization: categorization)
     }
     static func find(titleContains: String = "", scope: TaskScope = .all,
                      includeCompleted: Bool = false) async throws -> [AutomationTask] {
@@ -74,6 +79,9 @@ import MomentumMobile
     }
     static func resolveTasks(ids: [String]) async throws -> [AutomationTask] { try await automation.resolveTasks(ids: ids) }
     static func tasks(ids: [String]) async throws -> [AutomationTask] { try await automation.tasks(ids: ids) }
+    static func sharedLinkCategories() async throws -> SharedLinkCategories {
+        try await automation.sharedLinkCategories()
+    }
     static func projects() async throws -> [ProjectRef] { try await automation.projects() }
     static func setCompleted(ids: [String], completed: Bool) async throws -> Int {
         try await automation.setCompleted(ids: ids, completed: completed)

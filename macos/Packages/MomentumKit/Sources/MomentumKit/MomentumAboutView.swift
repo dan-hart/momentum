@@ -57,7 +57,11 @@ public struct MomentumAboutView: View {
             }
             Section(String(localized: "Developer & Project", bundle: .module)) {
                 Text("Dan Hart")
-                Link(SettingsDiscovery.localized("Source Code"), destination: URL(string: "https://github.com/dan-hart/momentum")!).settingsTarget("about.source")
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                let source = URL(string: "https://github.com/dan-hart/momentum")!
+                Link(SettingsDiscovery.localized("Source Code"),
+                     destination: version.map { source.appendingPathComponent("tree/v" + $0) } ?? source)
+                    .settingsTarget("about.source")
                 Link(SettingsDiscovery.localized("Report an Issue"), destination: URL(string: "https://github.com/dan-hart/momentum/issues")!).settingsTarget("about.issues")
                 Button(String(localized: "Copy app details", bundle: .module)) {
                     #if os(macOS)
@@ -73,6 +77,7 @@ public struct MomentumAboutView: View {
             }.settingsTarget("about.license")
             Section(SettingsDiscovery.localized("Acknowledgments")) {
                 notice("Momentum-NOTICE.md", title: SettingsDiscovery.localized("Acknowledgments"))
+                notice("Rust-Notices", title: "Rust · UniFFI, ICU4X, rustls…")
                 notice("MIT", title: "MIT")
                 #if os(macOS)
                 notice("Sparkle-LICENSE", title: "Sparkle · MIT and bundled licenses")

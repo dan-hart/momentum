@@ -6,10 +6,20 @@ All notable changes to Momentum are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-27
+
+### Added
+- Rename linked LibreSync devices, set an IP address and check the IP used for the last successful sync. Enable Prefer Tailscale on both devices to try the tunnel before the saved LAN address.
+- Linux and macOS keep 30 daily local task backups while LibreSync is running.
+- Apple Shortcuts can show a private confirmation after saving a task and suggest categories for shared links on device.
+- The source tree includes a [self-hosted Momentum Sync server](sync/libresync/README.md) with Docker packaging and managed QR invitations. Native server pairing is still pending.
+
 ### Changed
 - Voice Quick Add saves tasks as an undoable batch without stopping for review. It uses existing projects and tags, including exact spoken tag matches, and separates supported dates and times by task.
 
 ### Fixed
+- LibreSync catches up on launch and activation. Linux checks for missed edits every 15 seconds while visible. iPhone retries when the network changes, including the switch from Wi-Fi to cellular.
+- Sync controls on iPhone, iPad and Mac use circular arrows.
 - On iPhone and iPad, holding Add Task starts Voice Quick Add without opening the regular task editor.
 
 ## [0.5.1] - 2026-12-17

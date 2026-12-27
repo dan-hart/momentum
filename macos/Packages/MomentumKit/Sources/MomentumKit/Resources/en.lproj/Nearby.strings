@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+"last_sync_ip" = "Last sync IP: %@";
+"saved_address" = "Saved address: %@";
+"prefer_tailscale" = "Prefer Tailscale";
+"tailscale_hint" = "Share this device’s Tailscale-range IP and port with linked devices. Try shared addresses before LAN.";
+"edit_device" = "Edit device";
+"local_name" = "Local name";
+"manual_ip" = "IP address and optional port";
+"manual_hint" = "Leave the address blank for automatic routing. Clear the name to restore the original.";
+"edit_peer_error" = "Couldn’t save. Check the name and IP address and try again.";
+"tailscale_error" = "Couldn’t update the Tailscale preference.";
+"save" = "Save";
+"cancel" = "Cancel";
