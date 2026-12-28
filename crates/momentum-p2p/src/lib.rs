@@ -675,6 +675,25 @@ impl DeviceHandler for Handler {
     }
 }
 
+/// Error evidence from the complete route search. Network absence is not a
+/// protocol failure. Keep genuine failures until that same peer succeeds.
+pub type SyncFailures = Arc<Mutex<std::collections::BTreeMap<String, String>>>;
+
+fn peer_unreachable(error: &Error) -> bool {
+    match error {
+        Error::Io(error) => matches!(
+            error.kind(),
+            std::io::ErrorKind::ConnectionRefused
+                | std::io::ErrorKind::NetworkUnreachable
+                | std::io::ErrorKind::HostUnreachable
+                | std::io::ErrorKind::NetworkDown
+                | std::io::ErrorKind::TimedOut
+                | std::io::ErrorKind::AddrNotAvailable
+        ),
+        _ => false,
+    }
+}
+
 /// A running peer-to-peer node: listener, journal, and linked devices.
 pub struct P2p {
     settings_channel: Arc<Mutex<Option<Arc<SettingsChannel>>>>,
@@ -887,6 +906,12 @@ impl P2p {
     /// Try the pinned routes before paying for multicast discovery. A
     /// stale route never bypasses the identity or certificate checks.
     pub fn sync_all(&self) -> Result<Ticket> {
+        self.sync_all_with_failures(Default::default())
+    }
+
+    /// Keep typed transport evidence for the owning runtime rather than
+    /// classifying the SDK's human-readable SyncFinished errors.
+    pub fn sync_all_with_failures(&self, failures: SyncFailures) -> Result<Ticket> {
         let handler = self.handler.clone();
         let cancel = self.cancel.clone();
         let settings = self.settings_channel.clone();
@@ -915,6 +940,24 @@ impl P2p {
                 };
                 settings::sync_optional(&settings, &settings_handler, &journal, &current);
                 Ok(())
+            };
+            let attempt = |peer: &LinkedDevice, address: SocketAddr| -> bool {
+                let result = exchange(peer, address);
+                let mut failures = failures.lock().unwrap_or_else(|e| e.into_inner());
+                match result {
+                    Ok(()) => {
+                        failures.remove(&peer.device_id);
+                        true
+                    }
+                    Err(error) => {
+                        if !peer_unreachable(&error) {
+                            failures
+                                .entry(peer.device_id.clone())
+                                .or_insert_with(|| error.to_string());
+                        }
+                        false
+                    }
+                }
             };
             let mut peers = handler.linked();
             // A stale LAN-only peer can otherwise block a reachable phone for
@@ -949,7 +992,7 @@ impl P2p {
                     .settings_peers
                     .get(&peer.device_id)
                     .and_then(|cap| cap.tailscale);
-                if !routes(manual, prefer, hint, peer.address).any(|addr| exchange(&peer, addr).is_ok()) {
+                if !routes(manual, prefer, hint, peer.address).any(|addr| attempt(&peer, addr)) {
                     missing.push(peer);
                 }
             }
@@ -962,7 +1005,7 @@ impl P2p {
                     for device in discovered.iter().filter(|d| d.identity.device_id == peer.device_id) {
                         cancel.check()?;
                         if let Some(addr) = device.address.filter(|addr| Some(*addr) != peer.address) {
-                            if exchange(&peer, addr).is_ok() {
+                            if attempt(&peer, addr) {
                                 break;
                             }
                         }

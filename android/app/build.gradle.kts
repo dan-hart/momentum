@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.maven.MavenModule
@@ -84,8 +85,16 @@ val versionParts = workspaceVersion.split('.').map(String::toInt)
 require(versionParts[0] in 0..2099 && versionParts[1] in 0..999 && versionParts[2] in 0..999) {
     "Workspace version exceeds Android's monotonic versionCode scheme"
 }
-val workspaceVersionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
-require(workspaceVersionCode > 0)
+val stableVersionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
+require(stableVersionCode > 0)
+val candidateManifest = repositoryRoot.file("release-candidate.json").asFile
+val workspaceVersionCode = if (candidateManifest.exists()) {
+    val candidate = JsonSlurper().parse(candidateManifest) as? Map<*, *> ?: error("Invalid release candidate manifest")
+    require(candidate.keys == setOf("version", "build", "android_version_code") && candidate["version"] == workspaceVersion)
+    val code = candidate["android_version_code"] as? Int ?: error("Candidate versionCode must be an integer")
+    require(candidate["build"] is Int && code in (stableVersionCode + 1)..2_100_000_000)
+    code
+} else stableVersionCode
 val buildRustCore = tasks.register<Exec>("buildRustCore") {
     group = "build"
     description = "Build pinned Rust sources and regenerate Kotlin UniFFI bindings"

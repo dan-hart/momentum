@@ -62,14 +62,24 @@ impl P2pDelegate for WindowDelegate {
                 P2pEvent::StatusChanged => win.update_sync_button(),
                 P2pEvent::SyncStarted { .. } if win.p2p_enabled() => {
                     win.imp().nearby_syncing.set(true);
+                    win.imp().nearby_waiting_since.set(None);
                     win.update_sync_button();
+                }
+                P2pEvent::SyncWaiting { .. } if win.p2p_enabled() => {
+                    win.imp().nearby_syncing.set(false);
+                    win.imp()
+                        .nearby_waiting_since
+                        .set(Some(win.engine().sync_status().last_nearby_ms));
+                    win.set_sync_error(None);
+                    win.update_background_status();
                 }
                 P2pEvent::SyncCompleted { error, .. } if win.p2p_enabled() => {
                     win.imp().nearby_syncing.set(false);
+                    win.imp().nearby_waiting_since.set(None);
                     win.set_sync_error(error);
                     win.update_background_status();
                 }
-                P2pEvent::SyncStarted { .. } | P2pEvent::SyncCompleted { .. } => {}
+                P2pEvent::SyncStarted { .. } | P2pEvent::SyncWaiting { .. } | P2pEvent::SyncCompleted { .. } => {}
                 P2pEvent::DevicesChanged | P2pEvent::DiscoveryUpdated => win.p2p_dialog_refresh(),
                 P2pEvent::Notice { message } => win.toast(&crate::messages::text(&message)),
             }

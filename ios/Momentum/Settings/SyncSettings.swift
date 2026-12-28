@@ -238,6 +238,10 @@ struct SyncSettings: View {
                 Label("Connection Successful", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .accessibilityIdentifier("sync-test-success")
+            case .waiting:
+                Label("Waiting for a linked device", systemImage: "clock")
+                    .foregroundStyle(AccentTheme.secondaryText)
+                    .accessibilityIdentifier("sync-test-waiting")
             case .failure(let message):
                 AccessibleErrorMessage(String(localized: "Connection test failed: \(message)"))
                     .accessibilityIdentifier("sync-test-failure")
@@ -265,6 +269,7 @@ struct SyncSettings: View {
                         }
                     } else { LabeledContent("Last Successful Sync") { Text("Never") } }
                     LabeledContent("Linked Devices", value: status.linkedDevices.formatted())
+                    if nearby.waitingForPeer { Text("Waiting for a linked device").foregroundStyle(AccentTheme.secondaryText) }
                     Text("Changes sync when linked devices are reachable.")
                         .foregroundStyle(AccentTheme.secondaryText)
                 }
@@ -694,6 +699,9 @@ private struct SyncProviderSettings: View {
     func text(now: Date) -> String {
         if syncing { return state.isStopping ? String(localized: "Stopping sync…") : String(localized: "Syncing…") }
         if needsAttention { return String(localized: "Sync needs attention") }
+        if state.provider == .libresync, state.nearby?.waitingForPeer == true {
+            return String(localized: "Waiting for a linked device")
+        }
         guard state.status != nil else { return String(localized: "Sync status unavailable") }
         guard let date = lastSync else { return String(localized: "Not synced yet") }
         let seconds = max(0, now.timeIntervalSince(date))

@@ -8,6 +8,23 @@ A stale [Drift binding](drift.md) prompts review and does not establish a defect
 main checks and all tagged release/install-channel gates pass; public artifacts and
 channels are verified in PROGRESS. Broader manual/device acceptance remains separate.
 
+## B-227 LibreSync treats an offline linked device as a failure
+
+Medium · F-026 / F-028 / MVP-011 · Linux, macOS, iOS and Android Implemented.
+Close a linked peer and make a local edit. The previous route-cycle completion
+reported failure even when another linked peer received the edit. A cycle that
+cannot reach any linked peer now ends in a non-error waiting state, without
+advancing last successful sync. Network absence does not negate other
+successful exchanges; authentication, protocol, local persistence, and failures
+after an authenticated session remain errors. Explicit iOS connection tests
+report waiting, not success, for that cycle. Local edits remain durable and
+retry when a peer becomes reachable. Three disposable loopback regression
+cases (offline/recovery, one online and one offline peer, changed certificate)
+and scoped macOS/iOS package tests pass. Full unsigned macOS Debug build,
+GTK Rust/test compilation on macOS and Android Kotlin/resource compilation
+with regenerated bindings pass. Native Linux/Android/iOS runtime and installed
+device acceptance remain separate.
+
 ## B-226 Linux catches up only after manual refresh
 
 Medium · F-026 / MVP-011 · Linux Implemented. Miss a peer push while the

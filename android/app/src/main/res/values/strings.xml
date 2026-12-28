@@ -411,4 +411,5 @@
     <string name="manual_hint">Leave the address blank for automatic routing. Clear the name to restore the original.</string>
     <string name="edit_peer_error">Couldn’t save. Check the name and IP address and try again.</string>
     <string name="tailscale_error">Couldn’t update the Tailscale preference.</string>
+    <string name="nearby_waiting_for_peer">Waiting for a linked device</string>
 </resources>

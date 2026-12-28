@@ -35,6 +35,7 @@ PROJECT_YML = ROOT / "macos" / "project.yml"
 IOS_PROJECT_YML = ROOT / "ios" / "project.yml"
 METAINFO = ROOT / "data" / "io.github.dan_hart.Momentum.metainfo.xml.in.in"
 CHANGELOG = ROOT / "CHANGELOG.md"
+CANDIDATE = ROOT / "release-candidate.json"
 FLATHUB_MANIFEST = ROOT / "build-aux" / "flathub" / "io.github.dan_hart.Momentum.json"
 HOMEBREW_TEMPLATES = ROOT / "build-aux" / "homebrew"
 REPO_URL = "https://github.com/dan-hart/momentum"
@@ -107,6 +108,47 @@ def expected_build_number(version):
     return str(major * 10000 + minor * 100 + patch + offset)
 
 
+def android_base_code(version):
+    major, minor, patch = map(int, version.split("."))
+    if major > 2099 or minor > 999 or patch > 999:
+        raise ValueError("Android version exceeds versionCode bounds")
+    code = major * 1_000_000 + minor * 1000 + patch
+    if code <= 0:
+        raise ValueError("Android versionCode must be positive")
+    return code
+
+
+def release_identity(version, candidate=None):
+    """Identity of a stable release, or a separately tagged same-version build."""
+    if not SEMVER.fullmatch(version):
+        raise ValueError("Release version must be MAJOR.MINOR.PATCH")
+    build = int(expected_build_number(version))
+    code = android_base_code(version)
+    if candidate is None:
+        return dict(version=version, build=build, android_version_code=code,
+                    tag=f"v{version}", candidate=False)
+    if not isinstance(candidate, dict) or set(candidate) != {"version", "build", "android_version_code"}:
+        raise ValueError("Candidate manifest requires exactly version, build and android_version_code")
+    if candidate["version"] != version:
+        raise ValueError("Candidate marketing version must match the Cargo workspace")
+    next_build, next_code = candidate["build"], candidate["android_version_code"]
+    if type(next_build) is not int or next_build <= build:
+        raise ValueError("Candidate Apple build must exceed the stable version build")
+    if type(next_code) is not int or not code < next_code <= 2_100_000_000:
+        raise ValueError("Candidate Android versionCode must exceed the stable versionCode and fit its bounds")
+    return dict(version=version, build=next_build, android_version_code=next_code,
+                tag=f"candidate-{version}-build{next_build}", candidate=True)
+
+
+def current_identity(version=None):
+    version = version or current_version()
+    candidate = json.loads(read(CANDIDATE)) if CANDIDATE.exists() else None
+    # A null manifest is malformed rather than a way to silently reuse an old tag.
+    if candidate is None and CANDIDATE.exists():
+        raise ValueError("Candidate manifest must be an object")
+    return release_identity(version, candidate)
+
+
 def current_version():
     version = cargo_version(read(CARGO_TOML))
     if not version:
@@ -150,6 +192,11 @@ def collect_mismatches(version, tag=None):
     if not SEMVER.match(version):
         problems.append(f"Cargo.toml version {version!r} is not MAJOR.MINOR.PATCH")
 
+    try:
+        identity = current_identity(version)
+    except (ValueError, OSError) as error:
+        return [str(error)]
+
     meson = meson_version(read(MESON_BUILD))
     if meson != version:
         problems.append(f"meson.build says {meson}")
@@ -160,10 +207,10 @@ def collect_mismatches(version, tag=None):
         if marketing != version:
             problems.append(f"{name} MARKETING_VERSION says {marketing}")
         build = build_number(project)
-        if build != expected_build_number(version):
+        if build != str(identity["build"]):
             problems.append(
                 f"{name} CURRENT_PROJECT_VERSION is {build}, "
-                f"expected {expected_build_number(version)} for {version}"
+                f"expected {identity['build']} for {version}"
             )
 
     metainfo = read(METAINFO)
@@ -178,8 +225,8 @@ def collect_mismatches(version, tag=None):
     if latest != version:
         problems.append(f"CHANGELOG.md's newest released section is {latest}")
 
-    if tag is not None and tag != f"v{version}":
-        problems.append(f"tag {tag} does not match v{version}")
+    if tag is not None and tag != identity["tag"]:
+        problems.append(f"tag {tag} does not match {identity['tag']}")
     return problems
 
 
@@ -190,12 +237,57 @@ def cmd_check(args):
         print(f"Cargo.toml is at {version}, but:", file=sys.stderr)
         for p in problems:
             print(f"  - {p}", file=sys.stderr)
-        print("Run build-aux/release.py bump X.Y.Z to align them.", file=sys.stderr)
+        if CANDIDATE.exists():
+            print("Review the candidate manifest, native build numbers and exact candidate tag.", file=sys.stderr)
+        else:
+            print("Run build-aux/release.py bump X.Y.Z to align them.", file=sys.stderr)
         sys.exit(1)
-    print(f"every version is {version}")
+    print(f"every version is {version}; release identity {current_identity(version)['tag']}")
+
+
+def cmd_identity(args):
+    problems = collect_mismatches(current_version())
+    if problems:
+        fail("; ".join(problems))
+    print(json.dumps(current_identity()))
+
+
+def cmd_candidate(args):
+    version = current_version()
+    problems = collect_mismatches(version)
+    if problems:
+        fail("; ".join(problems))
+    previous = current_identity(version)
+    candidate = {"version": version, "build": args.build,
+                 "android_version_code": args.android_version_code}
+    try:
+        identity = release_identity(version, candidate)
+    except ValueError as error:
+        fail(str(error))
+    if identity["build"] <= previous["build"] or identity["android_version_code"] <= previous["android_version_code"]:
+        fail("Both native build numbers must strictly increase from the previous identity")
+    # Validate both replacements before writing either.
+    files = [(path, sub_once(r'^(\s*CURRENT_PROJECT_VERSION: )"[^"]+"',
+                            rf'\g<1>"{identity["build"]}"', read(path), str(path)))
+             for path in (PROJECT_YML, IOS_PROJECT_YML)]
+    for path, value in files:
+        write(path, value)
+    write(CANDIDATE, json.dumps(candidate, indent=2) + "\n")
+    print(f"Prepared {identity['tag']}; marketing version remains {version}")
+
+
+def cmd_candidate_notes(args):
+    if not current_identity()["candidate"]:
+        fail("No candidate identity is configured")
+    notes = changelog_section(read(CHANGELOG), r"\[Unreleased\]")
+    if notes is None or not changelog_bullets(notes):
+        fail("Add candidate changes to [Unreleased] before packaging")
+    print(notes.strip())
 
 
 def cmd_bump(args):
+    if CANDIDATE.exists():
+        fail("An iterative candidate exists. Review monotonic cross-platform build numbers before promoting to a new marketing version.")
     new = args.version
     if not SEMVER.match(new):
         fail(f"{new!r} is not MAJOR.MINOR.PATCH")
@@ -292,6 +384,48 @@ def cmd_checksums(args):
     sys.stdout.write(write_checksums(args.assets))
 
 
+def validate_candidate_assets(assets, identity):
+    """Require all independently built candidate artifacts; never accept stale stable files."""
+    if not identity["candidate"]:
+        raise ValueError("Candidate assets require a candidate identity")
+    assets = Path(assets)
+    tag = identity["tag"]
+    prefix = f"Momentum-{tag}-android"
+    android_metadata = {f"{prefix}-{kind}" for kind in
+                        ("source.tar.gz", "notices.txt", "mapping.txt", "distribution.txt")}
+    provenance_name = f"{prefix}-provenance.json"
+    base = {
+        f"Momentum-{tag}-macos.zip", f"mo-{tag}-macos-universal.tar.gz",
+        *(f"mo-{tag}-linux-{arch}.tar.gz" for arch in ("x86_64", "aarch64")),
+        *(f"momentum-{tag}-{arch}.flatpak" for arch in ("x86_64", "aarch64")),
+        *android_metadata, provenance_name,
+    }
+    files = {path.name for path in assets.iterdir()}
+    for suffix in ("", "-unsigned"):
+        android_files = {f"{prefix}{suffix}.apk", f"{prefix}{suffix}.aab"}
+        if files == base | android_files:
+            break
+    else:
+        raise ValueError("Missing, unexpected, or mismatched candidate artifact names")
+    if any(path.is_symlink() or not path.is_file() or path.stat().st_size == 0
+           for path in assets.iterdir()):
+        raise ValueError("Candidate artifacts must be nonempty regular files")
+    provenance = json.loads((assets / provenance_name).read_text())
+    if any(provenance.get(key) != value for key, value in {
+        "version": identity["version"], "release_tag": tag,
+        "version_code": identity["android_version_code"],
+    }.items()):
+        raise ValueError("Android candidate provenance identity does not match")
+    if provenance.get("artifacts") != {name: sha256_of(assets / name)
+                                       for name in android_metadata | android_files}:
+        raise ValueError("Android candidate provenance digests do not match")
+
+
+def cmd_candidate_assets(args):
+    validate_candidate_assets(args.assets, current_identity())
+    print("All candidate assets and Android provenance verified")
+
+
 def cmd_homebrew(args):
     version = args.version or current_version()
     assets = Path(args.assets)
@@ -362,8 +496,15 @@ def main():
     sub.add_parser("version", help="print the workspace version").set_defaults(func=cmd_version)
 
     p = sub.add_parser("check", help="every copy of the version agrees")
-    p.add_argument("--tag", help="a git tag that must equal v<version>")
+    p.add_argument("--tag", help="exact stable or build-qualified candidate tag")
     p.set_defaults(func=cmd_check)
+
+    sub.add_parser("identity", help="print the validated release identity as JSON").set_defaults(func=cmd_identity)
+    p = sub.add_parser("candidate", help="increase native build numbers without changing marketing version")
+    p.add_argument("--build", type=int, required=True)
+    p.add_argument("--android-version-code", type=int, required=True)
+    p.set_defaults(func=cmd_candidate)
+    sub.add_parser("candidate-notes", help="print unreleased candidate notes").set_defaults(func=cmd_candidate_notes)
 
     p = sub.add_parser("bump", help="set a new version everywhere and close the changelog")
     p.add_argument("version")
@@ -375,6 +516,10 @@ def main():
     p = sub.add_parser("notes", help="print the changelog section for a version")
     p.add_argument("version", nargs="?")
     p.set_defaults(func=cmd_notes)
+
+    p = sub.add_parser("candidate-assets", help="validate candidate names and Android provenance")
+    p.add_argument("--assets", required=True)
+    p.set_defaults(func=cmd_candidate_assets)
 
     p = sub.add_parser("checksums", help="write SHA256SUMS.txt for every top-level release asset")
     p.add_argument("--assets", required=True)

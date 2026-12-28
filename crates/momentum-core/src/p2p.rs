@@ -65,7 +65,10 @@ pub enum P2pEvent {
     StatusChanged,
     /// A full discovery/exchange cycle began, including automatic cycles.
     SyncStarted { cycle_id: u64 },
-    /// The cycle ended. No reachable peer is not a successful sync.
+    /// All routes were unavailable; no changes were acknowledged. This is
+    /// normal for linked devices that are not listening right now.
+    SyncWaiting { cycle_id: u64 },
+    /// The cycle ended after an exchange or a genuine failure.
     SyncCompleted {
         /// Present only for an attributable outbound cycle.
         cycle_id: Option<u64>,
@@ -254,6 +257,8 @@ struct SyncCycle {
     id: u64,
     succeeded: bool,
     errors: std::collections::BTreeMap<String, String>,
+    authenticated: std::collections::BTreeSet<String>,
+    transport_failures: momentum_p2p::SyncFailures,
 }
 
 /// The running node plus its threads. Owned by the engine while nearby sync is on.
@@ -458,13 +463,16 @@ impl Runtime {
             self.schedule_sync(5);
             return Err(error);
         }
-        match self.p2p.sync_all() {
+        let transport_failures = momentum_p2p::SyncFailures::default();
+        match self.p2p.sync_all_with_failures(transport_failures.clone()) {
             Ok(ticket) => {
                 let id = ticket.0;
                 *cycle = Some(SyncCycle {
                     id,
                     succeeded: false,
                     errors: Default::default(),
+                    authenticated: Default::default(),
+                    transport_failures,
                 });
                 self.emit(P2pEvent::SyncStarted { cycle_id: id });
                 Ok(id)
@@ -567,6 +575,11 @@ impl Runtime {
                 *self.discovered.lock().unwrap_or_else(|e| e.into_inner()) = devices;
                 self.emit(P2pEvent::DiscoveryUpdated);
             }
+            Event::SyncStarted { device, .. } => {
+                if let Some(cycle) = self.cycle.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    cycle.authenticated.insert(device.identity.device_id);
+                }
+            }
             Event::SyncFinished { device, result, .. } => match result {
                 SyncResult::Success => {
                     let applied = self.apply_inbox();
@@ -574,6 +587,7 @@ impl Runtime {
                         self.emit(P2pEvent::DevicesChanged);
                     }
                     if let Some(cycle) = self.cycle.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                        cycle.authenticated.remove(&device.identity.device_id);
                         match applied {
                             Ok(()) => {
                                 cycle.succeeded = true;
@@ -587,7 +601,12 @@ impl Runtime {
                 }
                 SyncResult::Failed(msg) => {
                     if let Some(cycle) = self.cycle.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                        cycle.errors.insert(device.identity.device_id, msg);
+                        // An authenticated exchange that fails (including a timeout)
+                        // remains an error. Pre-handshake route failures are classified
+                        // from the original typed transport error by sync_all.
+                        if cycle.authenticated.remove(&device.identity.device_id) {
+                            cycle.errors.insert(device.identity.device_id, msg);
+                        }
                     }
                 }
             },
@@ -624,24 +643,29 @@ impl Runtime {
                     drop(cycle);
                     self.save_transport_state();
                     self.sched.update(|d| d.exchange_active = false);
-                    let mut error = completed.errors.into_values().next();
+                    let mut error = completed.errors.into_values().next().or_else(|| {
+                        completed
+                            .transport_failures
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .values()
+                            .next()
+                            .cloned()
+                    });
                     if let SyncResult::Failed(message) = result {
                         error = Some(message);
                     }
-                    if !completed.succeeded && error.is_none() {
-                        error = Some(
-                            if self.linked_count() == 0 {
-                                "No linked devices. Link a device to start syncing."
-                            } else {
-                                "No devices reached. Open Momentum on your other device and check the connection."
-                            }
-                            .into(),
-                        );
+                    if !completed.succeeded && error.is_none() && self.linked_count() != 0 {
+                        self.emit(P2pEvent::SyncWaiting { cycle_id: ticket });
+                    } else {
+                        if !completed.succeeded && error.is_none() {
+                            error = Some("No linked devices. Link a device to start syncing.".into());
+                        }
+                        self.emit(P2pEvent::SyncCompleted {
+                            cycle_id: Some(ticket),
+                            error,
+                        });
                     }
-                    self.emit(P2pEvent::SyncCompleted {
-                        cycle_id: Some(ticket),
-                        error,
-                    });
                 }
                 self.emit(P2pEvent::StatusChanged);
             }
@@ -1807,6 +1831,191 @@ mod tests {
             .unwrap();
         wait_until(|| a.p2p_devices().len() == 1 && b.p2p_devices().len() == 1);
         a.p2p_end_pairing();
+    }
+
+    #[test]
+    fn linked_peer_offline_is_waiting_and_local_edits_recover() {
+        let (receiver, receiver_dir) = running();
+        let dir = tempfile::tempdir().unwrap();
+        let writer = super::Engine::open(dir.path().join("store").to_string_lossy().into_owned());
+        let events = std::sync::Arc::new(Events(Default::default()));
+        writer
+            .clone()
+            .p2p_start(
+                events.clone(),
+                std::sync::Arc::new(NoSecrets),
+                "Offline fixture".into(),
+                Some(dir.path().join("keys").to_string_lossy().into_owned()),
+            )
+            .unwrap();
+        pair(&receiver, &writer);
+        wait_until(|| writer.sync_status().last_nearby_ms > 0);
+        wait_until(|| writer.runtime().unwrap().cycle.lock().unwrap().is_none());
+        receiver.p2p_stop();
+        let last = writer.sync_status().last_nearby_ms;
+        events.0.lock().unwrap().clear();
+        assert!(writer.add_task("Offline edit".into(), crate::View::Today).changed);
+        wait_until_timeout(std::time::Duration::from_secs(15), || {
+            events
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, super::P2pEvent::SyncWaiting { .. }))
+        });
+        assert_eq!(writer.sync_status().last_nearby_ms, last);
+        assert!(!events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, super::P2pEvent::SyncCompleted { error: Some(_), .. })));
+        assert!(writer.all_tasks().iter().any(|t| t.title == "Offline edit"));
+        // Retain the receiver's identity and port so the existing link can reconnect.
+        receiver
+            .clone()
+            .p2p_start(
+                std::sync::Arc::new(Events(Default::default())),
+                std::sync::Arc::new(NoSecrets),
+                "Offline fixture".into(),
+                Some(receiver_dir.path().join("keys").to_string_lossy().into_owned()),
+            )
+            .unwrap();
+        let peer = writer.p2p_devices().remove(0);
+        writer
+            .p2p_edit_device(
+                peer.device_id,
+                "".into(),
+                format!("127.0.0.1:{}", receiver.p2p_info().unwrap().port),
+            )
+            .unwrap();
+        wait_until_timeout(std::time::Duration::from_secs(15), || {
+            receiver.all_tasks().iter().any(|t| t.title == "Offline edit")
+        });
+        assert!(writer.sync_status().last_nearby_ms > last);
+        writer.p2p_stop();
+        receiver.p2p_stop();
+    }
+
+    #[test]
+    fn reachable_peer_succeeds_while_another_linked_peer_is_offline() {
+        let (offline, _offline_dir) = running();
+        let (online, _online_dir) = running();
+        let dir = tempfile::tempdir().unwrap();
+        let writer = super::Engine::open(dir.path().join("store").to_string_lossy().into_owned());
+        let events = std::sync::Arc::new(Events(Default::default()));
+        writer
+            .clone()
+            .p2p_start(
+                events.clone(),
+                std::sync::Arc::new(NoSecrets),
+                "Two-peer fixture".into(),
+                Some(dir.path().join("keys").to_string_lossy().into_owned()),
+            )
+            .unwrap();
+        pair(&offline, &writer);
+        wait_until(|| writer.sync_status().last_nearby_ms > 0);
+        // A new device joins with the already established app key.
+        writer.p2p_begin_pairing_with("246810".into());
+        online
+            .p2p_link(
+                format!("127.0.0.1:{}", writer.p2p_info().unwrap().port),
+                "246810".into(),
+            )
+            .unwrap();
+        wait_until(|| writer.p2p_devices().len() == 2 && online.p2p_devices().len() == 1);
+        writer.p2p_end_pairing();
+        wait_until(|| online.sync_status().last_nearby_ms > 0);
+        wait_until(|| writer.runtime().unwrap().cycle.lock().unwrap().is_none());
+        offline.p2p_stop();
+        events.0.lock().unwrap().clear();
+        let last = writer.sync_status().last_nearby_ms;
+        assert!(
+            writer
+                .add_task("Reachable peer edit".into(), crate::View::Today)
+                .changed
+        );
+        wait_until_timeout(std::time::Duration::from_secs(15), || {
+            online.all_tasks().iter().any(|t| t.title == "Reachable peer edit")
+                && events.0.lock().unwrap().iter().any(|e| {
+                    matches!(
+                        e,
+                        super::P2pEvent::SyncCompleted {
+                            cycle_id: Some(_),
+                            error: None
+                        }
+                    )
+                })
+        });
+        assert!(writer.sync_status().last_nearby_ms >= last);
+        assert!(!events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, super::P2pEvent::SyncCompleted { error: Some(_), .. })));
+        writer.p2p_stop();
+        online.p2p_stop();
+    }
+
+    #[test]
+    fn changed_peer_certificate_remains_a_genuine_sync_error() {
+        let (peer, peer_dir) = running();
+        let dir = tempfile::tempdir().unwrap();
+        let writer = super::Engine::open(dir.path().join("store").to_string_lossy().into_owned());
+        let events = std::sync::Arc::new(Events(Default::default()));
+        writer
+            .clone()
+            .p2p_start(
+                events.clone(),
+                std::sync::Arc::new(NoSecrets),
+                "Pinned fixture".into(),
+                Some(dir.path().join("keys").to_string_lossy().into_owned()),
+            )
+            .unwrap();
+        pair(&peer, &writer);
+        wait_until(|| writer.sync_status().last_nearby_ms > 0);
+        wait_until(|| writer.runtime().unwrap().cycle.lock().unwrap().is_none());
+        peer.p2p_stop();
+        // Replace only the disposable credential directory, retaining device id.
+        peer.clone()
+            .p2p_start(
+                std::sync::Arc::new(Events(Default::default())),
+                std::sync::Arc::new(NoSecrets),
+                "Pinned fixture".into(),
+                Some(peer_dir.path().join("new-keys").to_string_lossy().into_owned()),
+            )
+            .unwrap();
+        let last = writer.sync_status().last_nearby_ms;
+        events.0.lock().unwrap().clear();
+        let linked = writer.p2p_devices().remove(0);
+        writer
+            .p2p_edit_device(
+                linked.device_id,
+                "".into(),
+                format!("127.0.0.1:{}", peer.p2p_info().unwrap().port),
+            )
+            .unwrap();
+        wait_until_timeout(std::time::Duration::from_secs(15), || {
+            events.0.lock().unwrap().iter().any(|e| {
+                matches!(
+                    e,
+                    super::P2pEvent::SyncCompleted {
+                        cycle_id: Some(_),
+                        error: Some(_)
+                    }
+                )
+            })
+        });
+        assert_eq!(writer.sync_status().last_nearby_ms, last);
+        assert!(!events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, super::P2pEvent::SyncWaiting { .. })));
+        writer.p2p_stop();
+        peer.p2p_stop();
     }
 
     #[test]

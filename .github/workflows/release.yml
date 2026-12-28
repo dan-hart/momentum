@@ -74,8 +74,10 @@ jobs:
       - name: Require a tag that supports authenticated desktop updates
         run: |
           test -f build-aux/sparkle-release.py || { echo "Legacy tags must use their original release workflow; refusing to rebuild them with updater tooling." >&2; exit 1; }
-      - name: Every copy of the version equals the tag
-        run: build-aux/release.py check --tag "$TAG"
+      - name: Every copy of the version equals the stable tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Use the candidate workflow for build-qualified tags." >&2; exit 1; }
+          build-aux/release.py check --tag "$TAG"
       - id: version
         run: echo "version=$(build-aux/release.py version)" >> "$GITHUB_OUTPUT"
       - name: Release notes from CHANGELOG.md

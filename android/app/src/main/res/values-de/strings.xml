@@ -411,4 +411,5 @@
     <string name="manual_hint">Für automatische Verbindungen die Adresse leer lassen. Den Namen löschen, um den ursprünglichen Namen wiederherzustellen.</string>
     <string name="edit_peer_error">Speichern fehlgeschlagen. Namen und IP-Adresse prüfen und erneut versuchen.</string>
     <string name="tailscale_error">Tailscale-Einstellung konnte nicht aktualisiert werden.</string>
+    <string name="nearby_waiting_for_peer">Warte auf ein verknüpftes Gerät</string>
 </resources>

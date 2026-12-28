@@ -21,6 +21,24 @@ import Testing
         #expect(h.state.prefs.syncMethod == .off)
     }
 
+    @Test func waitingForLinkedDeviceIsNotSyncError() {
+        let h = Harness()
+        h.defaults.set("libresync", forKey: PrefKey.syncMethod)
+        h.state.handle(.syncStarted(cycleId: 1))
+        h.state.handle(.syncWaiting(cycleId: 1))
+        #expect(!h.state.syncInProgress)
+        #expect(h.state.nearbyWaiting)
+        #expect(h.state.syncError == nil)
+        h.state.handle(.syncStarted(cycleId: 2))
+        h.state.handle(.syncCompleted(cycleId: 2, error: "Fingerprint changed"))
+        #expect(!h.state.nearbyWaiting)
+        #expect(h.state.syncError == "Fingerprint changed")
+        h.state.handle(.syncStarted(cycleId: 3))
+        h.state.handle(.syncCompleted(cycleId: 3, error: nil))
+        #expect(!h.state.nearbyWaiting)
+        #expect(h.state.syncError == nil)
+    }
+
     @Test func syncLifecycleShowsProgressAndKeepsFailuresUntilRetry() {
         let h = Harness()
         h.defaults.set("libresync", forKey: PrefKey.syncMethod)

@@ -5085,3 +5085,6 @@ msgstr ""
 #: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
 msgid "On iPhone and iPad, holding Add Task starts Voice Quick Add without opening the regular task editor."
 msgstr ""
+
+msgid "Waiting for a linked device"
+msgstr ""

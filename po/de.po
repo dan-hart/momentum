@@ -5291,3 +5291,6 @@ msgstr "Die Spracheingabe speichert Aufgaben als Gruppe, die sich rückgängig m
 #: data/io.github.dan_hart.Momentum.metainfo.xml.in.in
 msgid "On iPhone and iPad, holding Add Task starts Voice Quick Add without opening the regular task editor."
 msgstr "Auf dem iPhone und iPad startet langes Drücken auf „Aufgabe hinzufügen“ die Spracheingabe ohne den normalen Aufgabeneditor."
+
+msgid "Waiting for a linked device"
+msgstr "Warte auf ein verknüpftes Gerät"

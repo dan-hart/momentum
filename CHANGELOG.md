@@ -6,6 +6,11 @@ All notable changes to Momentum are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- LibreSync shows Waiting for a linked device when every linked device is offline. Local edits remain available, and the last successful sync time does not change until an exchange succeeds.
+- Sync with a reachable device no longer reports an error just because another linked device is offline. Actual connection authentication, protocol and storage errors still need attention.
+- On iPhone and iPad, a connection test reports waiting instead of successful or failed when no linked device is reachable.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

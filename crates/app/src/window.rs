@@ -150,6 +150,7 @@ mod imp {
         pub nextcloud_cancellation: RefCell<Option<Arc<momentum_core::SyncCancellation>>>,
         pub local_reset_active: Cell<bool>,
         pub nearby_syncing: Cell<bool>,
+        pub nearby_waiting_since: Cell<Option<u64>>,
         pub sync_error: RefCell<Option<String>>,
         pub sync_failure_kind: Cell<Option<momentum_core::SyncFailureKind>>,
         #[template_child]
@@ -236,6 +237,7 @@ mod imp {
                 nextcloud_cancellation: Default::default(),
                 local_reset_active: Cell::new(false),
                 nearby_syncing: Cell::new(false),
+                nearby_waiting_since: Cell::new(None),
                 sync_error: Default::default(),
                 sync_failure_kind: Cell::new(None),
                 sync_retry: Default::default(),
@@ -703,6 +705,7 @@ impl MomentumWindow {
                     }
                     w.imp().sync_waiting_for_exchange.set(false);
                     w.imp().nearby_syncing.set(false);
+                    w.imp().nearby_waiting_since.set(None);
                     w.set_sync_error(None);
                     if !w.imp().local_reset_active.get() {
                         w.p2p_apply_setting();
@@ -1447,6 +1450,13 @@ impl MomentumWindow {
             format!("{service} · {}", gettext("Finish setup in Preferences"))
         } else if method == "libresync" && status.linked_devices == 0 {
             format!("{service} · {}", gettext("No linked devices"))
+        } else if method == "libresync"
+            && imp
+                .nearby_waiting_since
+                .get()
+                .is_some_and(|last| status.last_nearby_ms <= last)
+        {
+            format!("{service} · {}", gettext("Waiting for a linked device"))
         } else {
             let last = if method == "nextcloud" {
                 status.last_nextcloud_ms

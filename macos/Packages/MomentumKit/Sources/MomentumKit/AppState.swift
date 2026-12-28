@@ -93,6 +93,7 @@ public final class AppState {
     public private(set) var taskFocusID: String?
     public private(set) var isSyncing = false
     public private(set) var nearbySyncing = false
+    public private(set) var nearbyWaiting = false
     public private(set) var syncError: String?
     /// The typed reason behind `syncError`, when the core classified it.
     public private(set) var syncFailureKind: SyncFailureKind?
@@ -361,6 +362,7 @@ public final class AppState {
             syncDebounce?.cancel(); syncDebounce = nil
             syncWaitingForExchange = false
             nearbySyncing = false
+            nearbyWaiting = false
             syncError = nil
             syncFailureKind = nil
             banner = nil
@@ -1106,6 +1108,7 @@ public final class AppState {
             applyP2pSetting(manual: true)
             guard engine.p2pRunning() else { return }
             nearbySyncing = true
+            nearbyWaiting = false
             syncError = nil
             do {
                 _ = try engine.p2pSyncNow()
@@ -1224,6 +1227,7 @@ public final class AppState {
                 ? String(localized: "Last synced \(Strings.ago(syncStatus.lastNextcloudMs))", bundle: .module)
                 : Strings.notSyncedYet
         case .libresync:
+            if nearbyWaiting && syncStatus.linkedDevices > 0 { return String(localized: "Waiting for a linked device", bundle: .module) }
             if syncStatus.linkedDevices == 0 { return String(localized: "No linked devices", bundle: .module) }
             return syncStatus.lastNearbyMs > 0
                 ? String(localized: "Last synced \(Strings.ago(syncStatus.lastNearbyMs))", bundle: .module)
@@ -1264,6 +1268,7 @@ public final class AppState {
         await stopTransport.value
         await exchange?.value
         nearbySyncing = false
+        nearbyWaiting = false
         p2pInfo = nil
         pairingCode = nil
         refreshDevices()
@@ -1388,10 +1393,18 @@ public final class AppState {
         case .syncStarted:
             guard prefs.p2pEnabled, !isDemo else { return }
             nearbySyncing = true
+            nearbyWaiting = false
             syncError = nil
+        case .syncWaiting:
+            guard prefs.p2pEnabled, !isDemo else { return }
+            nearbySyncing = false
+            nearbyWaiting = true
+            syncError = nil
+            syncStatus = engine.syncStatus()
         case .syncCompleted(_, let error):
             guard prefs.p2pEnabled, !isDemo else { return }
             nearbySyncing = false
+            nearbyWaiting = false
             syncError = error
             syncStatus = engine.syncStatus()
         case .started(let port):
@@ -1402,12 +1415,12 @@ public final class AppState {
         case .storeChanged:
             let previous = syncStatus.lastNearbyMs
             refresh()
-            if syncStatus.lastNearbyMs > previous { syncError = nil }
+            if syncStatus.lastNearbyMs > previous { syncError = nil; nearbyWaiting = false }
             indexer?.reindex(engine.allTasks())
         case .statusChanged:
             let previous = syncStatus.lastNearbyMs
             syncStatus = engine.syncStatus()
-            if syncStatus.lastNearbyMs > previous { syncError = nil }
+            if syncStatus.lastNearbyMs > previous { syncError = nil; nearbyWaiting = false }
         case .devicesChanged, .discoveryUpdated:
             refreshDevices()
             syncStatus = engine.syncStatus()

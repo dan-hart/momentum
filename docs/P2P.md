@@ -78,6 +78,14 @@ No copies are made for days when Momentum is closed.
 
 ### If the other device is missing
 
+If every linked device is offline, Momentum displays **Waiting for a linked device**
+instead of an error. Local edits stay available and are retried through the
+existing automatic schedule. A successful exchange with one reachable device
+is still successful when another linked device is offline. The last successful
+sync time is not advanced by a waiting cycle. Authentication, protocol, and
+persistence failures still need attention. An explicit iOS connection test
+reports waiting rather than success when no peer was reached.
+
 - Check that both apps are open on the same LAN or on a reachable tailnet.
   Use **Link by IP address**. On the other device, look for its addresses
   in the device list or IP entry panel. Enter its LAN address or its Tailscale

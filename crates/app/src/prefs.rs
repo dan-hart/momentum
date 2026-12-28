@@ -1004,6 +1004,14 @@ impl MomentumPrefs {
         } else {
             let state = if busy {
                 gettext("Syncing…")
+            } else if method == "libresync"
+                && owner
+                    .imp()
+                    .nearby_waiting_since
+                    .get()
+                    .is_some_and(|previous| last <= previous)
+            {
+                gettext("Waiting for a linked device")
             } else if last > 0 {
                 format!("{} {}", gettext("Last synced"), crate::window::ago_text(last))
             } else {

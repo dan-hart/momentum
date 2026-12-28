@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Waiting for a linked device": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warte auf ein verknüpftes Gerät"
+          }
+        }
+      }
+    },
     "Auto-categorize Shared Link": {
       "localizations": {
         "de": {

@@ -20,6 +20,9 @@ ROOT=$PWD
 export PATH="$HOME/.cargo/bin:$PATH"
 OUT=$(mkdir -p "${1:-dist}" && cd "${1:-dist}" && pwd)
 VERSION=$(build-aux/release.py version)
+RELEASE_IDENTITY=$(build-aux/release.py identity)
+RELEASE_TAG=$(printf '%s' "$RELEASE_IDENTITY" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag"])')
+RELEASE_BUILD=$(printf '%s' "$RELEASE_IDENTITY" | python3 -c 'import json,sys; print(json.load(sys.stdin)["build"])')
 IDENTITY=${MACOS_SIGN_IDENTITY:-}
 TEAM=${APPLE_TEAM_ID:-}
 DERIVED="$ROOT/build/macos-release"
@@ -65,6 +68,8 @@ python3 macos/scripts/release-signing.py sign --app "$APP"
 echo "== verify the bundle"
 BUNDLE_VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")
 [ "$BUNDLE_VERSION" = "$VERSION" ] || { echo "app says $BUNDLE_VERSION, workspace says $VERSION" >&2; exit 1; }
+BUNDLE_BUILD=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")
+[ "$BUNDLE_BUILD" = "$RELEASE_BUILD" ] || { echo "app build $BUNDLE_BUILD, release build $RELEASE_BUILD" >&2; exit 1; }
 ARCHS=$(lipo -archs "$APP/Contents/MacOS/Momentum")
 echo "   architectures: $ARCHS"
 if [ "${REQUIRE_UNIVERSAL:-0}" = 1 ]; then
@@ -90,7 +95,7 @@ xcrun stapler validate "$APP"
 spctl --assess --type execute --verbose=2 "$APP"
 
 echo "== package"
-ZIP="$OUT/Momentum-v$VERSION-macos.zip"
+ZIP="$OUT/Momentum-$RELEASE_TAG-macos.zip"
 rm -f "$ZIP"
 # --norsrc: without it, ditto stores extended attributes as AppleDouble entries that
 # Info-ZIP's unzip (which Homebrew uses) extracts as stray ._ files inside the bundle,
@@ -103,7 +108,7 @@ rm -rf "$STAGE" && mkdir -p "$STAGE"
 # Preserve the identical signed CLI payload already included in the notarized app.
 cp "$APP/Contents/MacOS/mo" "$STAGE/mo"
 codesign --verify --strict "$STAGE/mo"
-TAR="$OUT/mo-v$VERSION-macos-universal.tar.gz"
+TAR="$OUT/mo-$RELEASE_TAG-macos-universal.tar.gz"
 rm -f "$TAR"
 tar -czf "$TAR" -C "$STAGE" mo
 

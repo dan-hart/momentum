@@ -19,6 +19,7 @@ public protocol NearbyRuntime: Sendable {
 
 public enum ProviderConnectionTestResult: Equatable, Sendable {
     case success
+    case waiting
     case failure(String)
 }
 
@@ -34,6 +35,7 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
     public private(set) var discovered: [NearbyDevice] = []
     public private(set) var status: SyncStatus?
     public private(set) var isSyncing = false
+    public private(set) var waitingForPeer = false
     public private(set) var transportError: String?
     public enum Failure: Equatable, Sendable { case credentials, transport }
     public private(set) var failure: Failure?
@@ -167,6 +169,9 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
             return
         }
         let snapshot = await runtime.snapshot()
+        if snapshot.linked.isEmpty || (status.map { snapshot.status.lastNearbyMs > $0.lastNearbyMs } ?? false) {
+            waitingForPeer = false
+        }
         preferTailscale = snapshot.preferTailscale
         linked = snapshot.linked
         discovered = snapshot.discovered
@@ -199,6 +204,7 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
                 await runtime.stop()
                 running = false
                 phase = .stopped
+                waitingForPeer = false
                 linked = []
                 discovered = []
                 status = nil
@@ -248,20 +254,23 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
             info = updated
         case .syncStarted:
             isSyncing = true
+            waitingForPeer = false
             transportError = nil
+        case .syncWaiting(let cycleID):
+            isSyncing = false
+            if failure == .transport { failure = nil }
+            transportError = nil
+            await refresh()
+            waitingForPeer = true
+            // A connection test must not claim success without reaching a peer.
+            recordConnectionResult(cycleID, .waiting)
         case .syncCompleted(let cycleID, let error):
             isSyncing = false
+            waitingForPeer = false
+            if error == nil && failure == .transport { failure = nil }
             transportError = error
             if let cycleID {
-                let result: ProviderConnectionTestResult = error.map { .failure($0) } ?? .success
-                if connectionWaiters[cycleID] != nil {
-                    finishConnectionTest(cycleID, with: result)
-                } else {
-                    connectionResults[cycleID] = result
-                    if connectionResults.count > 8 {
-                        connectionResults.removeValue(forKey: connectionResults.keys.min()!)
-                    }
-                }
+                recordConnectionResult(cycleID, error.map { .failure($0) } ?? .success)
             }
             await refresh()
         case .storeChanged, .statusChanged, .devicesChanged, .discoveryUpdated:
@@ -276,6 +285,17 @@ public enum ProviderConnectionTestResult: Equatable, Sendable {
             }
         }
         onEvent?(event)
+    }
+
+    private func recordConnectionResult(_ cycleID: UInt64, _ result: ProviderConnectionTestResult) {
+        if connectionWaiters[cycleID] != nil {
+            finishConnectionTest(cycleID, with: result)
+        } else {
+            connectionResults[cycleID] = result
+            if connectionResults.count > 8 {
+                connectionResults.removeValue(forKey: connectionResults.keys.min()!)
+            }
+        }
     }
 
     private func finishConnectionTest(_ cycleID: UInt64, with result: ProviderConnectionTestResult) {

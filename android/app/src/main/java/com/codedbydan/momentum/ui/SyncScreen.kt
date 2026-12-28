@@ -207,6 +207,9 @@ import java.time.format.FormatStyle
                 if(sync.pendingOps > 0u) Text(stringResource(R.string.waiting_changes_saved),
                     style = MaterialTheme.typography.bodySmall)
             } else {
+                if (sync.linkedDevices > 0u && status.nearbyWaitingSince?.let { last <= it } == true && !status.syncing && status.error == null) {
+                    Text(stringResource(R.string.nearby_waiting_for_peer))
+                }
                 Text(stringResource(R.string.nearby_waiting_hint), style = MaterialTheme.typography.bodySmall)
             }
             Button(

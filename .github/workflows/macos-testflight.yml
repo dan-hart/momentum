@@ -28,6 +28,7 @@ jobs:
           persist-credentials: false
       - name: Check version metadata
         run: |
+          python3 build-aux/release.py identity | jq -e '.candidate == false' > /dev/null || { echo "Publish candidates with reviewed candidate-specific TestFlight notes." >&2; exit 1; }
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             python3 build-aux/release.py check --tag "$GITHUB_REF_NAME"
           else

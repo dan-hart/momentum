@@ -37,8 +37,8 @@ def version_code(version):
     return result
 
 
-def verify_badging(badging, version):
-    expected = {"name": APP_ID, "versionName": version, "versionCode": str(version_code(version))}
+def verify_badging(badging, version, code=None):
+    expected = {"name": APP_ID, "versionName": version, "versionCode": str(version_code(version) if code is None else code)}
     package = next((line for line in badging.splitlines() if line.startswith("package:")), "")
     for key, value in expected.items():
         if f"{key}='{value}'" not in package:
@@ -51,11 +51,11 @@ def verify_badging(badging, version):
         raise ValueError("Debuggable APK cannot be packaged as a release")
 
 
-def verify_bundle_manifest(manifest, version):
+def verify_bundle_manifest(manifest, version, code=None):
     root = ET.fromstring(manifest)
     sdk, application = root.find("uses-sdk"), root.find("application")
     expected = {"package": APP_ID, ANDROID_XML + "versionName": version,
-                ANDROID_XML + "versionCode": str(version_code(version))}
+                ANDROID_XML + "versionCode": str(version_code(version) if code is None else code)}
     if any(root.get(key) != value for key, value in expected.items()):
         raise ValueError("AAB application/version metadata does not match the release")
     if sdk is None or sdk.get(ANDROID_XML + "minSdkVersion") != "26" or sdk.get(ANDROID_XML + "targetSdkVersion") != "37":
@@ -186,13 +186,13 @@ def main():
 
 
 def package(args, build_core, pin, stage, commit):
-    version = subprocess.check_output(["python3", "build-aux/release.py", "version"], cwd=stage, text=True).strip()
-    version_code(version)
+    identity = json.loads(subprocess.check_output(["python3", "build-aux/release.py", "identity"], cwd=stage, text=True))
+    version, code, tag = identity["version"], identity["android_version_code"], identity["tag"]
     signed = bool(os.environ.get("MOMENTUM_KEYSTORE"))
     apk = stage / "android/app/build/outputs/apk/release" / ("app-release.apk" if signed else "app-release-unsigned.apk")
     bundle = stage / "android/app/build/outputs/bundle/release/app-release.aab"
     tools = build_core.sdk_root() / "build-tools" / pin["build_tools"]
-    verify_badging(subprocess.check_output([str(tools / "aapt2"), "dump", "badging", str(apk)], text=True), version)
+    verify_badging(subprocess.check_output([str(tools / "aapt2"), "dump", "badging", str(apk)], text=True), version, code)
     signature = subprocess.run([str(tools / "apksigner"), "verify", "--print-certs", str(apk)], capture_output=True, text=True)
     if (signature.returncode == 0) != signed:
         raise ValueError("APK signature does not match the declared signing configuration")
@@ -208,7 +208,7 @@ def package(args, build_core, pin, stage, commit):
     config = subprocess.check_output([*bundle_command, "dump", "config", f"--bundle={bundle}"], text=True)
     if "PAGE_ALIGNMENT_16K" not in config:
         raise ValueError("AAB must request 16 KiB APK alignment")
-    verify_bundle_manifest(subprocess.check_output([*bundle_command, "dump", "manifest", f"--bundle={bundle}", "--module=base"], text=True), version)
+    verify_bundle_manifest(subprocess.check_output([*bundle_command, "dump", "manifest", f"--bundle={bundle}", "--module=base"], text=True), version, code)
     with zipfile.ZipFile(apk) as archive, zipfile.ZipFile(bundle) as bundle_archive:
         notices = archive.read("assets/THIRD_PARTY_NOTICES.txt")
         if notices != bundle_archive.read("base/assets/THIRD_PARTY_NOTICES.txt"):
@@ -231,7 +231,7 @@ def package(args, build_core, pin, stage, commit):
         raise ValueError("Tracked source changed during the release build")
     args.out.mkdir(parents=True, exist_ok=True)
     suffix = "" if signed else "-unsigned"
-    prefix = f"Momentum-v{version}-android"
+    prefix = f"Momentum-{tag}-android"
     shutil.copyfile(apk, args.out / f"{prefix}{suffix}.apk")
     shutil.copyfile(bundle, args.out / f"{prefix}{suffix}.aab")
     (args.out / f"{prefix}-notices.txt").write_bytes(notices)
@@ -241,9 +241,9 @@ def package(args, build_core, pin, stage, commit):
         vendor = Path(temporary) / "vendor"
         config = subprocess.check_output(["rustup", "run", pin["rust"], "cargo", "vendor", "--locked", "--versioned-dirs", str(vendor)], cwd=stage, text=True)
         config = re.sub(r'directory = "[^"\n]+"', 'directory = "vendor"', config)
-        source_archive(ROOT, stage / "libresync-src", vendor, args.out / f"{prefix}-source.tar.gz", f"momentum-v{version}", config, commit)
+        source_archive(ROOT, stage / "libresync-src", vendor, args.out / f"{prefix}-source.tar.gz", f"momentum-{tag}", config, commit)
     readme = f"""Momentum {version} Android distribution artifacts
-Application ID: {APP_ID}; versionCode: {version_code(version)}; API 26+; arm64-v8a / x86_64.
+Application ID: {APP_ID}; versionCode: {code}; API 26+; arm64-v8a / x86_64.
 Signing: {'configured distribution key' if signed else 'UNSIGNED: the APK cannot be installed until signed; the AAB is build input, not an installable app'}.
 No Google Play or F-Droid upload is performed by this workflow.
 Keep the same app signing identity for updates. F-Droid normally signs its own builds.
@@ -255,12 +255,12 @@ F-Droid admission, independent reproducibility and physical-device acceptance re
 R8 mapping is included for diagnosing crashes from this build.
 """
     (args.out / f"{prefix}-distribution.txt").write_text(readme)
-    provenance = {"version": version, "version_code": version_code(version), "application_id": APP_ID,
+    provenance = {"version": version, "release_tag": tag, "version_code": code, "application_id": APP_ID,
                   "commit": commit, "build_source": "fresh git archive of the recorded commit",
                   "signed": signed, "signing_certificate_sha256": fingerprint, "toolchain": pin,
                   "artifacts": {path.name: sha256(path) for path in sorted(args.out.iterdir()) if path.is_file()}}
     (args.out / f"{prefix}-provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
-    print(f"Verified and packaged Android {version} ({version_code(version)}), {'signed' if signed else 'unsigned'}")
+    print(f"Verified and packaged Android {version} ({code}), {'signed' if signed else 'unsigned'}")
 
 
 if __name__ == "__main__":

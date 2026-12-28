@@ -29,6 +29,8 @@ import java.time.format.FormatStyle
     val text = when {
         status.error != null -> stringResource(R.string.sync_failed)
         status.syncing -> stringResource(R.string.syncing)
+        snapshot.settings.provider == SyncProvider.LibreSync && snapshot.sync.linkedDevices > 0u && status.nearbyWaitingSince?.let { last <= it } == true ->
+            stringResource(R.string.nearby_waiting_for_peer)
         last == 0uL -> stringResource(R.string.sync_never)
         else -> stringResource(R.string.last_sync, Instant.ofEpochMilli(last.toLong()).atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale)))

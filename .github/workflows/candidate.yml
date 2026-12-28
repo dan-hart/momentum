@@ -1,0 +1,248 @@
+# Immutable iteration of the same marketing version. No stable-channel writes.
+name: Build candidate
+on:
+  push:
+    tags: ["candidate-*"]
+permissions:
+  contents: read
+concurrency:
+  group: momentum-candidate
+  cancel-in-progress: false
+env:
+  TAG: ${{ github.ref_name }}
+  APP_ID: io.github.dan_hart.Momentum
+  LIBRESYNC_REF: v0.6.0
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.identity.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: identity
+        run: |
+          build-aux/release.py check --tag "$TAG"
+          build-aux/release.py identity | jq -e --arg tag "$TAG" '.candidate == true and .tag == $tag'
+          echo "version=$(build-aux/release.py version)" >> "$GITHUB_OUTPUT"
+      - name: Required distribution signing and notarization
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: python3 macos/scripts/release-signing.py credentials
+      - name: Require existing updater public key
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: python3 -c 'import base64,os; assert len(base64.b64decode(os.environ["SPARKLE_PUBLIC_KEY"], validate=True)) == 32'
+
+  tests:
+    name: CI
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.ref }}
+    secrets: inherit
+
+  macos-tests:
+    name: macOS
+    needs: verify
+    uses: ./.github/workflows/macos.yml
+    with:
+      ref: ${{ github.ref }}
+    secrets: inherit
+
+  android:
+    name: Android APK, bundle and source
+    needs: [verify, tests, macos-tests]
+    uses: ./.github/workflows/android.yml
+    with:
+      ref: ${{ github.ref }}
+      release_artifacts: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  # ---------------------------------------------------------------- 3. build the binaries
+  flatpak:
+    name: Flatpak bundle (${{ matrix.arch }})
+    needs: [verify, tests, macos-tests]
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      # Flatpak updates the preinstalled SDK by renaming directories. Keep
+      # those writes off the image overlay, where rename can fail with EXDEV.
+      options: --privileged --volume /var/lib/flatpak
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Check out LibreSync (path dependency of crates/momentum-p2p)
+        uses: actions/checkout@v4
+        with:
+          repository: dan-hart/LibreSync
+          ref: ${{ env.LIBRESYNC_REF }}
+          path: libresync-src
+          token: ${{ secrets.LIBRESYNC_TOKEN || github.token }}
+      - uses: flathub-infra/flatpak-github-actions/flatpak-builder@933e9e8ca36e85046ebca8e211f0785c6becac40
+        with:
+          bundle: momentum-${{ env.TAG }}-${{ matrix.arch }}.flatpak
+          manifest-path: build-aux/io.github.dan_hart.Momentum.json
+          run-tests: true
+          arch: ${{ matrix.arch }}
+          cache-key: flatpak-release-${{ matrix.arch }}-${{ github.sha }}
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: momentum-${{ env.TAG }}-${{ matrix.arch }}.flatpak
+          if-no-files-found: error
+
+  macos:
+    name: macOS app and mo
+    needs: [verify, tests, macos-tests]
+    # MomentumKit links macOS 26 APIs; the app targets macOS 26.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Check out LibreSync (path dependency of crates/momentum-p2p)
+        uses: actions/checkout@v4
+        with:
+          repository: dan-hart/LibreSync
+          ref: ${{ env.LIBRESYNC_REF }}
+          path: libresync-src
+          token: ${{ secrets.LIBRESYNC_TOKEN || github.token }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: brew install xcodegen
+      - name: Import the Developer ID certificate
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+        run: python3 macos/scripts/release-keychain.py create
+      - name: Native signing and dyld launch regressions
+        env:
+          MOMENTUM_REQUIRE_SIGNING_FIXTURE: "1"
+        run: |
+          python3 macos/scripts/build-env.py env \
+            "MOMENTUM_SIGNING_FIXTURE_IDENTITY=$MACOS_SIGN_IDENTITY" MOMENTUM_REQUIRE_SIGNING_FIXTURE=1 \
+            python3 -m unittest discover -s macos/scripts/tests -p test_release_signing.py -v
+      - name: Build, sign, notarize and package
+        env:
+          REQUIRE_UNIVERSAL: "1"
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: macos/scripts/package-app.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+      - name: Remove temporary signing material
+        if: always()
+        run: python3 macos/scripts/release-keychain.py cleanup
+
+  cli-linux:
+    name: mo for Linux (${{ matrix.arch }})
+    needs: [verify, tests, macos-tests]
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # Ubuntu 22.04's glibc 2.35 is what Homebrew on Linux and most desktop distributions
+    # of the last few years can load; a binary built on a newer image would not be.
+    container: ubuntu:22.04
+    steps:
+      - name: Build dependencies
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+            build-essential curl ca-certificates git pkg-config libdbus-1-dev
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Check out LibreSync (path dependency of crates/momentum-p2p)
+        uses: actions/checkout@v4
+        with:
+          repository: dan-hart/LibreSync
+          ref: ${{ env.LIBRESYNC_REF }}
+          path: libresync-src
+          token: ${{ secrets.LIBRESYNC_TOKEN || github.token }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build and package mo
+        run: |
+          cargo build -p mo --release --locked
+          VERSION=${{ needs.verify.outputs.version }}
+          SAYS=$(target/release/mo --version | awk '{print $2}')
+          [ "$SAYS" = "$VERSION" ] || { echo "mo says $SAYS, tag says $VERSION" >&2; exit 1; }
+          mkdir -p dist
+          tar -czf "dist/mo-$TAG-linux-${{ matrix.arch }}.tar.gz" -C target/release mo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  # ------------------------------------------------- 4. candidate-only prerelease
+  publish:
+    needs: [verify, tests, macos-tests, android, flatpak, macos, cli-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: collected
+      - name: Collect candidate assets
+        run: |
+          mkdir dist
+          for artifact in android-release flatpak-x86_64 flatpak-aarch64 macos cli-linux-x86_64 cli-linux-aarch64; do
+            test -d "collected/$artifact"
+            for file in "collected/$artifact/"*; do
+              test -f "$file"
+              test ! -e "dist/${file##*/}"
+              cp "$file" dist/
+            done
+          done
+          build-aux/release.py candidate-assets --assets dist
+          jq -e --arg commit "$(git rev-parse HEAD)" '.commit == $commit' "dist/Momentum-$TAG-android-provenance.json"
+          build-aux/release.py checksums --assets dist
+          build-aux/release.py candidate-notes > notes.md
+      - name: Publish immutable prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent 2>lookup.err; then
+            echo "Candidate already exists; refusing to replace." >&2
+            exit 1
+          fi
+          grep -Fq 'HTTP 404' lookup.err
+          gh release create "$TAG" --verify-tag --prerelease --latest=false --title "Momentum $TAG" --notes-file notes.md dist/*

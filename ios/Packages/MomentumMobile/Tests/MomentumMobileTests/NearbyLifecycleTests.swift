@@ -39,6 +39,33 @@ import Testing
         #expect(await testing.value == .success)
     }
 
+    @Test func offlineLinkedDeviceIsWaitingNotAnErrorOrSuccessfulTest() async throws {
+        let runtime = NearbyRuntimeProbe()
+        let state = NearbyLifecycle(runtime: runtime, allowed: true)
+        state.setSelected(true)
+        state.setForeground(true)
+        await state.drain()
+        try await state.link(address: "127.0.0.1:12346", code: "654321")
+        await runtime.configureConnectionTest(cycleID: 24, completeBeforeReturn: false)
+        let testing = Task { await state.testConnection() }
+        await runtime.waitForSyncCount(1)
+        await runtime.emit(.syncStarted(cycleId: 24), session: 0)
+        await runtime.emit(.syncWaiting(cycleId: 24), session: 0)
+        #expect(await testing.value == .waiting)
+        #expect(!state.isSyncing)
+        #expect(state.waitingForPeer)
+        #expect(state.transportError == nil)
+        #expect(state.failure == nil)
+        await runtime.emit(.syncStarted(cycleId: 25), session: 0)
+        await runtime.emit(.syncCompleted(cycleId: 25, error: "Certificate mismatch"), session: 0)
+        #expect(!state.waitingForPeer)
+        #expect(state.transportError == "Certificate mismatch")
+        await runtime.emit(.syncStarted(cycleId: 26), session: 0)
+        await runtime.emit(.syncCompleted(cycleId: 26, error: nil), session: 0)
+        #expect(!state.waitingForPeer)
+        #expect(state.transportError == nil)
+    }
+
     @Test func onlyTheSelectedForegroundProviderStarts() async {
         let runtime = NearbyRuntimeProbe()
         let state = NearbyLifecycle(runtime: runtime, allowed: true)

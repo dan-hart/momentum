@@ -1,5 +1,32 @@
 # Momentum progress and handoff
 
+## 2026-12-28 LibreSync waiting for linked peers (B-227)
+
+Local patch on the exact v1.0.0 source (`ad75c31`) and pinned LibreSync
+v0.6.0 SDK. The direct transport preserves typed hard failure evidence across
+route attempts and the core differentiates waiting, remotely confirmed
+exchange, and genuine failure. All four native status consumers now handle
+waiting without an error; iOS connection tests distinguish waiting from
+success. No storage formats, pairing, live user data or installed apps changed.
+
+- Three isolated real-loopback core tests passed: all peers offline with a
+  durable edit and recovery, successful exchange despite another offline
+  linked peer, and a changed certificate remains an error.
+- Regenerated Apple bindings; scoped macOS SyncMethodTests (3) and
+  MomentumMobile NearbyLifecycleTests (12) passed.
+- Final sequential core P2P suite: 30 passed, 3 ignored. The initial run
+  had 29 passed and one transient settings-only identity-reopen ENOENT;
+  that existing test passed three isolated repeats, the untouched tag
+  suite passed 27 with 3 ignored, and the patched full rerun passed.
+- Full unsigned arm64 macOS Debug app build passed. GTK Rust/test
+  compilation on macOS passed with Homebrew gettext. Android Kotlin and
+  resource compilation passed against regenerated Kotlin bindings; no
+  Android target Rust libraries/APK were built. Native Linux/iOS/Android
+  running-app and physical acceptance remain unverified. No app installed.
+- Requirement-map checks 6 passed; Drift reports one stale BUSINESS_RULES
+  document with three baseline signatures from the v1.0.0 release;
+  no signature refresh was requested or performed.
+
 ## 2026-12-27 v1.0.0 LibreSync release candidate
 
 Dirty task/1.0.0 over cdfe38b. F-026, F-077, B-225 and B-226 add the

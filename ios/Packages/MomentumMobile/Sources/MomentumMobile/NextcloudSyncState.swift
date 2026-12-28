@@ -13,7 +13,7 @@ import Observation
         case credentialsRead, credentialsWrite, configuration, connection, network, busy
     }
     public enum ConnectionTestState: Equatable, Sendable {
-        case idle, testing, success, failure(String)
+        case idle, testing, success, waiting, failure(String)
     }
     public enum FolderCopyState: Equatable, Sendable {
         case idle, copying, saving, copied, failure(String)
@@ -447,6 +447,7 @@ import Observation
             }
             switch result {
             case .success: connectionTest = .success
+            case .waiting: connectionTest = .waiting
             case .failure(let message):
                 connectionTest = message.contains("cancelled") ? .idle : .failure(message)
             }

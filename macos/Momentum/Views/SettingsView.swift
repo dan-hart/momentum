@@ -431,6 +431,7 @@ private struct SyncSettings: SwiftUI.View {
                     Text("LibreSync").settingsTarget("sync.libresync")
                     Text(String(localized: "Your devices sync directly over the local network, end-to-end encrypted, with no server. Link them once with a six-digit code."))
                     LabeledContent(String(localized: "Linked devices"), value: "\(state.syncStatus.linkedDevices)")
+                    if state.nearbyWaiting { Text(state.syncCaption ?? "").foregroundStyle(.secondary) }
                     Button(String(localized: "Manage Devices…"), systemImage: "arrow.triangle.2.circlepath") { state.showDevices() }.settingsTarget("sync.devices")
                 }
                 Section(String(localized: "When")) {

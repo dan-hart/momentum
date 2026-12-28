@@ -41,6 +41,43 @@ build-aux/release.py check      # every copy agrees; CI runs this on every push
 CI's *Versions aligned* job fails a pull request that changes one copy without the
 others, and the Release workflow refuses a tag that does not equal `v<version>`.
 
+## Iterate a marketing version before App Store submission
+
+While an MVP marketing version is still being exercised, keep the stable tag and
+previously distributed artifacts immutable. A build-qualified candidate uses the same
+marketing version on every platform and strictly increasing Apple build and Android
+versionCode values. For example, with stable v1.0.0 / build 10002:
+
+```sh
+build-aux/release.py candidate --build 10003 --android-version-code 1000001
+build-aux/release.py check --tag candidate-1.0.0-build10003
+build-aux/release.py identity
+```
+
+The command writes `release-candidate.json` and the native Apple project build
+numbers. Android reads the manifest directly; Cargo, Meson, the changelog release
+heading and store marketing versions remain unchanged. Record candidate changes
+under Unreleased. Review the complete diff, pass the repository's normal Drift and
+release checks, commit it, then create and push an immutable annotated candidate
+tag only after release approval. Do not delete or repoint the original tag.
+
+`.github/workflows/candidate.yml` runs the same platform test jobs and builds the
+same notarized macOS, Linux Flatpak and CLI, and Android artifact set. It validates
+all build-qualified filenames and Android artifact provenance before publishing a
+separate GitHub prerelease, with checksums. It does not update latest stable,
+Homebrew, signed Flatpak Pages, or the Sparkle appcast. These are manually installed
+candidate artifacts, not a stable-channel update. Keep backups before replacing any
+installed app; unsigned Android packages require the matching distribution signing
+identity before installation. Release the Apple candidate to the existing internal
+TestFlight group using the exact native project build numbers, verified archive
+identifiers and previously approved test notes. Do not submit for App Review.
+
+Further candidates use the same command with both native numbers increased. The
+ordinary version bump command rejects candidate manifests: do not discard one to
+resume releases because that could reuse a previously distributed native build or
+versionCode. A future stable promotion needs an explicit reviewed monotonic build
+migration and channel-publishing decision. No old tags or assets are rewritten.
+
 ## Cut a release
 
 1. Make sure `CHANGELOG.md`'s `[Unreleased]` section says what changed. Its bullets

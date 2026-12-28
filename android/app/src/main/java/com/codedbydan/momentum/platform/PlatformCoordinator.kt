@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class PlatformState(
     val syncing: Boolean = false,
+    val nearbyWaitingSince: ULong? = null,
     val migratingFolder: Boolean = false,
     val error: String? = null,
     val errorDetails: String? = null,
@@ -676,10 +677,17 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
             for (event in events) guarded { control.withLock {
                 if (epoch != generation || !foregroundRequested || restorePaused) return@withLock
                 when (event) {
-                    is P2pEvent.SyncStarted -> mutable.update { it.copy(syncing = true, information = null) }
+                    is P2pEvent.SyncStarted -> mutable.update { it.copy(syncing = true, information = null, nearbyWaitingSince = null) }
+                    is P2pEvent.SyncWaiting -> {
+                        repository.refreshAppSettings()
+                        val last = repository.read { syncStatus().lastNearbyMs }
+                        mutable.update { it.copy(syncing = false, revision = it.revision + 1, nearbyWaitingSince = last) }
+                        clearError(null)
+                        reconcileReminders()
+                    }
                     is P2pEvent.SyncCompleted -> {
                         repository.refreshAppSettings()
-                        mutable.update { it.copy(syncing = false, revision = it.revision + 1) }
+                        mutable.update { it.copy(syncing = false, revision = it.revision + 1, nearbyWaitingSince = null) }
                         if (event.error != null) recordError(IllegalStateException(event.error)) else clearError(null)
                         reconcileReminders()
                     }
@@ -727,7 +735,7 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
         }
         finally {
             multicast?.let { if (it.isHeld) it.release() }; multicast = null
-            mutable.update { it.copy(syncing = exchange?.job?.isCompleted == false, pairingCode = null, discovered = emptyList()) }
+            mutable.update { it.copy(syncing = exchange?.job?.isCompleted == false, pairingCode = null, discovered = emptyList(), nearbyWaitingSince = null) }
         }
     }
 
@@ -766,7 +774,7 @@ class PlatformCoordinator internal constructor(context: Context, private val rep
         errorUpdated = true
         val failure = PlatformFailure.from(error)
         val detail = failure.details.take(16_384)
-        mutable.update { it.copy(error = detail, errorDetails = detail, failureKind = failure.kind, information = null) }
+        mutable.update { it.copy(error = detail, errorDetails = detail, failureKind = failure.kind, information = null, nearbyWaitingSince = null) }
         persistError(detail, failure.kind)
     }
     @Synchronized private fun clearError(information: Int?) {
