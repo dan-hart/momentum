@@ -103,7 +103,7 @@ sig = "2d882858024bbf5d"
 [[bindings]]
 doc = "BUSINESS_RULES.md"
 target = "crates/momentum-core/src/p2p.rs"
-sig = "0288ce0d9d147216"
+sig = "4a9307a0860f80f5"
 
 [[bindings]]
 doc = "BUSINESS_RULES.md"

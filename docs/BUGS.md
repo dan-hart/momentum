@@ -25,6 +25,17 @@ GTK Rust/test compilation on macOS and Android Kotlin/resource compilation
 with regenerated bindings pass. Native Linux/Android/iOS runtime and installed
 device acceptance remain separate.
 
+Build 10003 candidate CI exposed parallel fixture timing: a nonblocking callback
+lock probe could observe a different worker's lock, the closed listener's shared
+default port could be reclaimed by an unrelated fixture, and the settings helper
+could observe a timestamp from the wrong exchange. Build 10004 candidate tests
+prove synchronous callback reentry under controlled benign contention, use
+isolated real loopback listeners with explicitly pinned peer routes and an
+idle-to-stop boundary, and await the exact settings transport ticket. Deliberate
+re-use of a closed test listener port by a different identity still produces a
+genuine error and does not acknowledge the edit. The production waiting/error
+classification is unchanged.
+
 ## B-226 Linux catches up only after manual refresh
 
 Medium · F-026 / MVP-011 · Linux Implemented. Miss a peer push while the

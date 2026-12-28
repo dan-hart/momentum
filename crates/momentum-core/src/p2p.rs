@@ -282,6 +282,8 @@ pub struct Runtime {
     state_saves: Mutex<std::collections::BTreeSet<u64>>,
     #[cfg(test)]
     before_ack: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    finished_tickets: Mutex<std::collections::BTreeMap<u64, SyncResult>>,
 }
 
 impl Runtime {
@@ -623,6 +625,8 @@ impl Runtime {
                 }
             }
             Event::TaskFinished { ticket, result } => {
+                #[cfg(test)]
+                self.finished_tickets.lock().unwrap().insert(ticket, result.clone());
                 let saved = self
                     .state_saves
                     .lock()
@@ -870,6 +874,13 @@ impl Drop for Runtime {
     }
 }
 
+#[cfg(test)]
+std::thread_local! {
+    // Each parallel loopback fixture uses an OS-allocated listener by default.
+    // An explicitly routed two-host fixture may still request the real default.
+    static FIXTURE_LISTEN_PORT: std::cell::Cell<u16> = const { std::cell::Cell::new(0) };
+}
+
 #[cfg_attr(feature = "ffi", uniffi::export)]
 impl Engine {
     /// Starts the nearby-sync node. `demo_key_dir` uses file-backed keys instead of the
@@ -914,7 +925,13 @@ impl Engine {
             ),
             None => Box::new(Base64Keys(secrets)),
         };
-        let p2p = P2p::start_with_store(dir, &id, &device_name, keys, momentum_p2p::DEFAULT_PORT, epoch, &state)
+        // Real loopback test engines share a host. Do not recycle the well-known
+        // production port among unrelated fixtures when a peer is stopped.
+        #[cfg(test)]
+        let port = FIXTURE_LISTEN_PORT.with(std::cell::Cell::get);
+        #[cfg(not(test))]
+        let port = momentum_p2p::DEFAULT_PORT;
+        let p2p = P2p::start_with_store(dir, &id, &device_name, keys, port, epoch, &state)
             .map_err(|e| CoreError::Nearby { message: e.to_string() })?;
         let stopped = Arc::new(AtomicBool::new(false));
         if let Err(error) = p2p.configure_settings(Arc::new(crate::portable::NearbySettings {
@@ -962,6 +979,8 @@ impl Engine {
             state_saves: Mutex::new(Default::default()),
             #[cfg(test)]
             before_ack: Mutex::new(None),
+            #[cfg(test)]
+            finished_tickets: Mutex::new(Default::default()),
         });
         // Every event wakes the pump thread, which drains the stream and handles each event.
         let pump = Arc::downgrade(&rt);
@@ -1190,16 +1209,35 @@ mod tests {
     use super::base64_impl::{decode, encode};
     #[test]
     fn snapshot_save_failure_releases_locks_before_delegate_and_retries() {
-        struct Probe(std::sync::Weak<super::Engine>, std::sync::mpsc::Sender<bool>);
+        struct Probe(std::sync::Weak<super::Engine>, std::sync::mpsc::Sender<()>);
         impl super::P2pDelegate for Probe {
             fn on_event(&self, event: super::P2pEvent) {
                 if matches!(event, super::P2pEvent::SyncCompleted { error: Some(_), .. }) {
                     let engine = self.0.upgrade().unwrap();
-                    let unlocked = engine.inner.try_lock().is_ok() && engine.p2p.try_lock().is_ok();
-                    if unlocked {
-                        let _ = engine.sync_status();
-                    }
-                    let _ = self.1.send(unlocked);
+                    // Reproduce the failing try_lock probe under benign contention.
+                    // Another worker can take the store lock after publication
+                    // releases it. The old probe saw this as a held publisher lock.
+                    let (locked, held) = std::sync::mpsc::channel();
+                    let (release, released) = std::sync::mpsc::channel();
+                    let contender = engine.clone();
+                    let worker = std::thread::spawn(move || {
+                        let _store = contender.lock();
+                        locked.send(()).unwrap();
+                        released.recv().unwrap();
+                    });
+                    held.recv_timeout(std::time::Duration::from_secs(2))
+                        .expect("snapshot publisher still owns the store lock");
+                    assert!(
+                        matches!(engine.inner.try_lock(), Err(std::sync::TryLockError::WouldBlock)),
+                        "the prior nonblocking probe must observe contention"
+                    );
+                    release.send(()).unwrap();
+                    // sync_status takes the runtime and store locks synchronously.
+                    // A publisher-held lock would deadlock this callback; an
+                    // independent worker releasing its lock does not.
+                    let _ = engine.sync_status();
+                    worker.join().unwrap();
+                    let _ = self.1.send(());
                 }
             }
         }
@@ -1219,8 +1257,12 @@ mod tests {
         *runtime.snapshot_hash.lock().unwrap() = 0;
         let scratch = dir.path().join("store/p2p/journal.tmp");
         std::fs::create_dir(&scratch).unwrap();
-        runtime.publish_snapshot();
-        assert!(received.recv_timeout(std::time::Duration::from_secs(2)).unwrap());
+        let publisher = runtime.clone();
+        let worker = std::thread::spawn(move || publisher.publish_snapshot());
+        received
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("snapshot failure delegate could not reenter sync_status");
+        worker.join().unwrap();
         assert_eq!(*runtime.snapshot_hash.lock().unwrap(), 0);
         std::fs::remove_dir(scratch).unwrap();
         runtime.publish_snapshot();
@@ -1284,6 +1326,15 @@ mod tests {
             )
             .unwrap();
         (engine, dir)
+    }
+
+    fn running_on_port(port: u16) -> (std::sync::Arc<super::Engine>, tempfile::TempDir) {
+        super::FIXTURE_LISTEN_PORT.with(|configured| {
+            let previous = configured.replace(port);
+            let fixture = running();
+            configured.set(previous);
+            fixture
+        })
     }
 
     #[test]
@@ -1812,9 +1863,11 @@ mod tests {
         assert_eq!(decode("aGVsbG8=").unwrap(), b"hello");
         assert!(decode("###").is_none());
     }
+    #[track_caller]
     fn wait_until(check: impl Fn() -> bool) {
         wait_until_timeout(std::time::Duration::from_secs(5), check);
     }
+    #[track_caller]
     fn wait_until_timeout(timeout: std::time::Duration, check: impl Fn() -> bool) {
         let until = std::time::Instant::now() + timeout;
         while !check() {
@@ -1825,12 +1878,64 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
+    #[track_caller]
+    fn wait_phase(phase: &str, timeout_secs: u64, events: &Events, check: impl Fn() -> bool) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+        while !check() {
+            assert!(
+                std::time::Instant::now() < until,
+                "{phase} did not finish; events: {:?}",
+                *events.0.lock().unwrap()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    fn stop_peer_while_idle(
+        writer: &std::sync::Arc<super::Engine>,
+        peer: &std::sync::Arc<super::Engine>,
+        events: &Events,
+    ) {
+        let rt = writer.runtime().unwrap();
+        wait_phase("writer idle before peer shutdown", 5, events, || {
+            let cycle = rt.cycle.lock().unwrap();
+            if cycle.is_some() || rt.sched.state.lock().unwrap().exchange_active {
+                return false;
+            }
+            // Keep a newly scheduled exchange from starting between our idle
+            // observation and the actual listener shutdown.
+            peer.p2p_stop();
+            events.0.lock().unwrap().clear();
+            drop(cycle);
+            true
+        });
+    }
+    fn pin_pair(a: &std::sync::Arc<super::Engine>, b: &std::sync::Arc<super::Engine>) {
+        // On one host an inbound pairing source port is not the peer's listener.
+        // Explicitly pin both actual loopback listeners; do not depend on multicast
+        // or assume another engine is listening on the production default port.
+        for (local, remote) in [(a, b), (b, a)] {
+            let peer = remote.p2p_info().unwrap();
+            local
+                .runtime()
+                .unwrap()
+                .p2p
+                .edit_device(
+                    &peer.device_id,
+                    momentum_p2p::PeerOptions {
+                        alias: String::new(),
+                        address: Some(([127, 0, 0, 1], peer.port as u16).into()),
+                    },
+                )
+                .unwrap();
+        }
+    }
     fn pair(a: &std::sync::Arc<super::Engine>, b: &std::sync::Arc<super::Engine>) {
         a.p2p_begin_pairing_with("246810".into());
         b.p2p_link(format!("127.0.0.1:{}", a.p2p_info().unwrap().port), "246810".into())
             .unwrap();
         wait_until(|| a.p2p_devices().len() == 1 && b.p2p_devices().len() == 1);
         a.p2p_end_pairing();
+        pin_pair(a, b);
     }
 
     #[test]
@@ -1849,13 +1954,13 @@ mod tests {
             )
             .unwrap();
         pair(&receiver, &writer);
-        wait_until(|| writer.sync_status().last_nearby_ms > 0);
-        wait_until(|| writer.runtime().unwrap().cycle.lock().unwrap().is_none());
-        receiver.p2p_stop();
+        wait_phase("initial exchange", 5, &events, || {
+            writer.sync_status().last_nearby_ms > 0
+        });
+        stop_peer_while_idle(&writer, &receiver, &events);
         let last = writer.sync_status().last_nearby_ms;
-        events.0.lock().unwrap().clear();
         assert!(writer.add_task("Offline edit".into(), crate::View::Today).changed);
-        wait_until_timeout(std::time::Duration::from_secs(15), || {
+        wait_phase("offline waiting event", 15, &events, || {
             events
                 .0
                 .lock()
@@ -1889,8 +1994,8 @@ mod tests {
                 format!("127.0.0.1:{}", receiver.p2p_info().unwrap().port),
             )
             .unwrap();
-        wait_until_timeout(std::time::Duration::from_secs(15), || {
-            receiver.all_tasks().iter().any(|t| t.title == "Offline edit")
+        wait_phase("replay after reconnect", 15, &events, || {
+            receiver.all_tasks().iter().any(|t| t.title == "Offline edit") && writer.sync_status().last_nearby_ms > last
         });
         assert!(writer.sync_status().last_nearby_ms > last);
         writer.p2p_stop();
@@ -1914,7 +2019,9 @@ mod tests {
             )
             .unwrap();
         pair(&offline, &writer);
-        wait_until(|| writer.sync_status().last_nearby_ms > 0);
+        wait_phase("initial exchange", 5, &events, || {
+            writer.sync_status().last_nearby_ms > 0
+        });
         // A new device joins with the already established app key.
         writer.p2p_begin_pairing_with("246810".into());
         online
@@ -1925,17 +2032,18 @@ mod tests {
             .unwrap();
         wait_until(|| writer.p2p_devices().len() == 2 && online.p2p_devices().len() == 1);
         writer.p2p_end_pairing();
-        wait_until(|| online.sync_status().last_nearby_ms > 0);
-        wait_until(|| writer.runtime().unwrap().cycle.lock().unwrap().is_none());
-        offline.p2p_stop();
-        events.0.lock().unwrap().clear();
+        pin_pair(&writer, &online);
+        wait_phase("second peer initial exchange", 5, &events, || {
+            online.sync_status().last_nearby_ms > 0
+        });
+        stop_peer_while_idle(&writer, &offline, &events);
         let last = writer.sync_status().last_nearby_ms;
         assert!(
             writer
                 .add_task("Reachable peer edit".into(), crate::View::Today)
                 .changed
         );
-        wait_until_timeout(std::time::Duration::from_secs(15), || {
+        wait_phase("reachable peer receive and successful cycle", 15, &events, || {
             online.all_tasks().iter().any(|t| t.title == "Reachable peer edit")
                 && events.0.lock().unwrap().iter().any(|e| {
                     matches!(
@@ -1956,6 +2064,63 @@ mod tests {
             .any(|e| matches!(e, super::P2pEvent::SyncCompleted { error: Some(_), .. })));
         writer.p2p_stop();
         online.p2p_stop();
+    }
+
+    #[test]
+    fn recycled_peer_listener_port_is_a_genuine_identity_error() {
+        let (receiver, _receiver_dir) = running();
+        let port = receiver.p2p_info().unwrap().port as u16;
+        let dir = tempfile::tempdir().unwrap();
+        let writer = super::Engine::open(dir.path().join("store").to_string_lossy().into_owned());
+        let events = std::sync::Arc::new(Events(Default::default()));
+        writer
+            .clone()
+            .p2p_start(
+                events.clone(),
+                std::sync::Arc::new(NoSecrets),
+                "Recycled route fixture".into(),
+                Some(dir.path().join("keys").to_string_lossy().into_owned()),
+            )
+            .unwrap();
+        pair(&receiver, &writer);
+        wait_phase("initial exchange", 5, &events, || {
+            writer.sync_status().last_nearby_ms > 0
+        });
+        stop_peer_while_idle(&writer, &receiver, &events);
+        // Simulate parallel fixtures reclaiming the well-known listener port.
+        // Here we deliberately reclaim an isolated ephemeral port, never the
+        // production listener. A different identity at a known route is a
+        // genuine error and must not be silently reclassified as offline.
+        let (unrelated, _unrelated_dir) = running_on_port(port);
+        assert_eq!(unrelated.p2p_info().unwrap().port, port as u32);
+        assert!(
+            writer
+                .add_task("Unacknowledged edit".into(), crate::View::Today)
+                .changed
+        );
+        let last = writer.sync_status().last_nearby_ms;
+        wait_phase("recycled endpoint identity failure", 15, &events, || {
+            events.0.lock().unwrap().iter().any(|e| {
+                matches!(
+                    e,
+                    super::P2pEvent::SyncCompleted {
+                        cycle_id: Some(_),
+                        error: Some(_)
+                    }
+                )
+            })
+        });
+        assert_eq!(writer.sync_status().last_nearby_ms, last);
+        assert!(!events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, super::P2pEvent::SyncWaiting { .. })));
+        assert!(writer.all_tasks().iter().any(|t| t.title == "Unacknowledged edit"));
+        assert!(!unrelated.all_tasks().iter().any(|t| t.title == "Unacknowledged edit"));
+        writer.p2p_stop();
+        unrelated.p2p_stop();
     }
 
     #[test]
@@ -2147,7 +2312,7 @@ mod tests {
     #[ignore = "run on two hosts; see docs/P2P.md"]
     fn routed_two_host_exchange() {
         use std::time::Duration;
-        let (engine, dir) = running();
+        let (engine, dir) = running_on_port(momentum_p2p::DEFAULT_PORT);
         let wait_for_title = |title: &str| {
             wait_until_timeout(Duration::from_secs(30), || {
                 engine.all_tasks().iter().any(|t| t.title == title)
@@ -2325,8 +2490,16 @@ mod tests {
             address: Some(([127, 0, 0, 1], b.p2p_info().unwrap().port as u16).into()),
             ..rt.p2p.devices()[0].clone()
         };
-        rt.p2p.sync_with(&peer).unwrap();
-        wait_until(|| a.sync_status().last_nearby_ms > previous);
+        let ticket = rt.p2p.sync_with(&peer).unwrap();
+        wait_until(|| rt.finished_tickets.lock().unwrap().contains_key(&ticket.0));
+        assert!(
+            matches!(
+                rt.finished_tickets.lock().unwrap().remove(&ticket.0),
+                Some(super::SyncResult::Success)
+            ),
+            "the exact settings capability exchange failed"
+        );
+        assert!(a.sync_status().last_nearby_ms > previous);
     }
     fn exchange_settings(
         a: &std::sync::Arc<super::Engine>,

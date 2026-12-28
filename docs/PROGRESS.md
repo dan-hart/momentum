@@ -1,5 +1,26 @@
 # Momentum progress and handoff
 
+## 2026-12-28 v1.0.0 build 10004 candidate validation
+
+Candidate build 10003 (`cf42a6f`) remains immutable: Apple internal TestFlight
+build 10003 was valid on both platforms; the candidate GitHub publication gate
+did not pass its Ubuntu ARM64 parallel Flatpak test matrix. The portable
+settings bootstrap also failed on attempt 1, while the attempt 2 failures
+included the snapshot lock callback probe and offline fixture wait.
+
+The next candidate retains marketing version 1.0.0, Apple build 10004 and
+Android versionCode 1000002. It strengthens the real loopback tests rather than
+relaxing deadlines or muting real errors. Reproduce the previous false lock
+probe under controlled contention and require actual reentrant status read;
+explicitly isolate parallel listener ports and pin their authenticated routes;
+coordinate the offline transition with cycle idleness; wait for receiver data
+and writer's acknowledged last-success timestamp; and await the exact settings
+transport ticket. A new deliberate recycled-port regression verifies identity
+mismatch is still an actionable error. No production sync behavior changed.
+Linux ARM64 and the Flatpak-specific hosted suite must pass before the
+all-platform candidate prerelease can publish. The original stable tag/channel
+and existing TestFlight builds are not changed, and no App Review is triggered.
+
 ## 2026-12-28 LibreSync waiting for linked peers (B-227)
 
 Local patch on the exact v1.0.0 source (`ad75c31`) and pinned LibreSync
